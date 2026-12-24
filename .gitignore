@@ -18,3 +18,8 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+
+# Temp files
+*.tmp
+tmp/
+
