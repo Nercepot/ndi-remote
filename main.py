@@ -55,7 +55,7 @@ except ImportError:
     HAS_NUMPY = False
 
 try:
-    import pyNDI5 as ndi
+    import ndi as ndi
     HAS_PYNDI = True
 except ImportError:
     try:
@@ -527,10 +527,10 @@ class SourceItemWidget(tk.Frame):
     def set_selected(self, value):
         self.selected = value
         if value:
-            self.pack_configure(bg=Theme.ACCENT)
+            self.configure(bg=Theme.ACCENT)
             self.name_label.configure(fg=Theme.TEXT_PRIMARY, font=("Segoe UI", 10, "bold"))
         else:
-            self.pack_configure(bg=Theme.BG_MID)
+            self.configure(bg=Theme.BG_MID)
             self.name_label.configure(fg=Theme.TEXT_PRIMARY, font=("Segoe UI", 10))
 
 
