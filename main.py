@@ -55,14 +55,10 @@ except ImportError:
     HAS_NUMPY = False
 
 try:
-    import ndi as ndi
+    import NDIlib as ndi
     HAS_PYNDI = True
 except ImportError:
-    try:
-        import pyNDI4 as ndi
-        HAS_PYNDI = True
-    except ImportError:
-        HAS_PYNDI = False
+    HAS_PYNDI = False
 
 def check_ndi_runtime():
     """Проверяем наличие NDI Runtime."""
@@ -139,8 +135,14 @@ def pil_to_photo(img):
     """Конвертируем PIL Image в PhotoImage."""
     if not HAS_PIL:
         return None
-    data = img.tobytes()
-    return tk.PhotoImage(width=img.width, height=img.height, data=data, format="RGBA")
+    import base64
+    import io
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    png_data = buf.getvalue()
+    # tkinter требует base64-encoded PNG
+    b64_data = base64.b64encode(png_data).decode('ascii')
+    return tk.PhotoImage(data=b64_data)
 
 
 # ============================================================
@@ -253,7 +255,7 @@ class DemoNDIManager:
 # ============================================================
 
 class RealNDIManager:
-    """Реальный менеджер NDI через pyNDI."""
+    """Реальный менеджер NDI через ndi-python."""
 
     def __init__(self):
         self.ndi_instance = None
@@ -266,7 +268,8 @@ class RealNDIManager:
         self._frame_queues = {}
 
     def initialize(self):
-        self.ndi_instance = ndi.NDIlib().find_create()
+        ndi.initialize()
+        self.ndi_instance = ndi.find_create_v2()
         self.running = True
         self._start_finder()
 
@@ -275,7 +278,7 @@ class RealNDIManager:
         time.sleep(0.5)
         for name in list(self.receivers.keys()):
             try:
-                ndi.NDIlib().recv_destroy(self.receivers[name])
+                ndi.RecvDestroy(self.receivers[name])
             except Exception:
                 pass
             thr = self._recv_threads.get(name)
@@ -287,14 +290,15 @@ class RealNDIManager:
                     pass
         for finder_name in list(self.finders.keys()):
             try:
-                ndi.NDIlib().find_destroy(self.finders[finder_name])
+                ndi.find_destroy(self.finders[finder_name])
             except Exception:
                 pass
         if self.ndi_instance:
             try:
-                ndi.NDIlib().find_destroy(self.ndi_instance)
+                ndi.find_destroy(self.ndi_instance)
             except Exception:
                 pass
+        ndi.destroy()
         self.receivers.clear()
         self.finders.clear()
         self.sources.clear()
@@ -302,7 +306,7 @@ class RealNDIManager:
         self._frame_queues.clear()
 
     def _start_finder(self):
-        self.ndi_instance = ndi.NDIlib().find_create()
+        self.ndi_instance = ndi.find_create_v2()
         self.finders["main"] = self.ndi_instance
         self._finder_thread = NDIFinderThread(self.ndi_instance, self)
         self._finder_thread.start()
@@ -319,7 +323,7 @@ class RealNDIManager:
         if not source:
             return None
         try:
-            recv = ndi.NDIlib().recv_create()
+            recv = ndi.RecvCreateV3({"p_ndi_src": source})
             self.receivers[source_name] = recv
             q = queue.Queue(maxsize=5)
             self._frame_queues[source_name] = q
@@ -341,7 +345,7 @@ class RealNDIManager:
         except Exception:
             pass
         try:
-            ndi.NDIlib().recv_destroy(self.receivers[source_name])
+            ndi.RecvDestroy(self.receivers[source_name])
         except Exception:
             pass
         del self.receivers[source_name]
@@ -366,11 +370,11 @@ class RealNDIManager:
 
     def update_source_info(self, source_info):
         with self.lock:
-            name = source_info.Fully_qualified_name if hasattr(source_info, 'Fully_qualified_name') else source_info.pName
+            name = source_info.p_name if hasattr(source_info, 'p_name') else source_info.name
             self.sources[name] = {
                 "name": name,
-                "short_name": source_info.pShortName if hasattr(source_info, 'pShortName') else source_info.pName,
-                "group": source_info.pGroups if hasattr(source_info, 'pGroups') else "",
+                "short_name": source_info.p_shortname if hasattr(source_info, 'p_shortname') else source_info.p_name,
+                "group": source_info.p_groups if hasattr(source_info, 'p_groups') else "",
             }
 
 
@@ -385,11 +389,10 @@ class NDIFinderThread(threading.Thread):
     def run(self):
         while self.running:
             try:
-                result = ndi.NDIlib().find_wait(5.0)
-                if result.no_sources > 0:
-                    for i in range(result.no_sources):
-                        src = result.p_sources[i]
-                        name = src.Fully_qualified_name
+                result = ndi.find_wait_for_sources(self.find_instance, 250)
+                if result and len(result) > 0:
+                    for src in result:
+                        name = src.p_name if hasattr(src, 'p_name') else src.name
                         if self.sources.get(name) is not src:
                             self.sources[name] = src
                             self.manager.update_source_info(src)
@@ -412,18 +415,18 @@ class NDIRecvThread(threading.Thread):
     def run(self):
         while self.running:
             try:
-                frame = ndi.NDIlib().recv_capture(self.recv, None)
+                frame = ndi.recv_capture_v3(self.recv, None)
                 if not self.running:
                     break
-                if frame and frame.type == ndi.NDIlib_frame_type_video:
+                if frame and hasattr(frame, 'type') and frame.type == ndi.FRAME_TYPE_VIDEO:
                     if HAS_NUMPY:
                         try:
-                            if frame.FourCC == ndi.NDIlib_FourCC_type_BGRA:
-                                img = Image.frombytes("RGBA", (frame.XResolution, frame.YResolution), bytes(frame.pV410_data))
+                            if hasattr(frame, 'data'):
+                                img = Image.frombytes("RGBA", (frame.X, frame.Y), bytes(frame.data))
                                 self.frame_queue.put(img, block=False)
                         except Exception:
                             pass
-                ndi.NDIlib().recv_free_video(self.recv, frame)
+                ndi.recv_free_video_v2(self.recv, frame)
             except Exception:
                 if not self.running:
                     break
