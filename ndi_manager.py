@@ -140,7 +140,8 @@ class RealNDIManager:
         self.ndi_instance = None
         self.finders = {}
         self.receivers = {}
-        self.sources = {}
+        self.sources = {}  # Для UI (dict)
+        self._source_objects = {}  # Для NDI (Source объекты)
         self.lock = threading.Lock()
         self.running = False
         self._recv_threads = {}
@@ -187,6 +188,7 @@ class RealNDIManager:
         self.receivers.clear()
         self.finders.clear()
         self.sources.clear()
+        self._source_objects.clear()
         self._recv_threads.clear()
         self._frame_queues.clear()
 
@@ -209,7 +211,8 @@ class RealNDIManager:
             return self.receivers[source_name]
 
         with self.lock:
-            source = self.sources.get(source_name)
+            # Используем Source объект из _source_objects, а не dict
+            source = self._source_objects.get(source_name)
 
         if not source:
             return None
@@ -276,6 +279,9 @@ class RealNDIManager:
         """Обновляет информацию об источнике."""
         with self.lock:
             name = source_info.ndi_name if hasattr(source_info, 'ndi_name') else source_info.p_name
+            # Сохраняем Source объект для NDI
+            self._source_objects[name] = source_info
+            # Сохраняем dict для UI
             self.sources[name] = {
                 "name": name,
                 "ndi_name": source_info.ndi_name if hasattr(source_info, 'ndi_name') else source_info.p_name,
