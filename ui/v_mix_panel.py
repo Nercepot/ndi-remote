@@ -294,8 +294,7 @@ class VMixSourceGrid(tk.Frame):
         
         # Сохраняем ссылки
         card.configure(
-            highlightbackground=VMixColors.PROGRAM if is_program else VMixColors.IDLE,
-            highlightbackground=VMixColors.PREVIEW if is_preview else VMixColors.IDLE,
+            highlightbackground=VMixColors.PROGRAM if is_program else (VMixColors.PREVIEW if is_preview else VMixColors.IDLE),
         )
         
         self.source_frames[name] = {
