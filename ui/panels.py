@@ -9,6 +9,13 @@ from tkinter import ttk
 from config import Theme
 from ui.widgets import SourceItemWidget
 
+# Импортируем PIL на уровне модуля для _create_placeholder
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    Image = None
+    ImageDraw = None
+
 
 # ============================================================
 # Список источников
@@ -158,7 +165,8 @@ class VideoPreviewFrame(ttk.Frame):
 
         # Заполнитель
         try:
-            from PIL import Image, ImageDraw
+            if Image is None:
+                raise ImportError("PIL не доступен")
             placeholder = self._create_placeholder(640, 360)
             self.photo = pil_to_photo(placeholder)
             if self.photo:
@@ -198,6 +206,8 @@ class VideoPreviewFrame(ttk.Frame):
         if img is None:
             return
         try:
+            if Image is None:
+                return
             max_w, max_h = 640, 360
             ratio = min(max_w / img.width, max_h / img.height)
             new_size = (int(img.width * ratio), int(img.height * ratio))
