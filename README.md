@@ -18,7 +18,7 @@
 Работает с реальными NDI-источниками через `ndi-python` библиотеку.
 
 **Требования:**
-- NDI Runtime ([скачать])([https://www.newtek.com/ndi/tools/](https://downloads.ndi.tv/Tools/NDI%206%20Tools.exe])
+- NDI Runtime ([скачать])([[https://www.newtek.com/ndi/tools/](https://downloads.ndi.tv/Tools/NDI%206%20Tools.exe)])
 - `ndi-python==6.3.2.6`
 - Pillow и numpy
 
