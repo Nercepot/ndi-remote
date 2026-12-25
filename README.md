@@ -36,7 +36,7 @@
 
 ### 1. Установка NDI Runtime
 
-Скачайте и установите [NDI Runtime](https://www.newtek.com/ndi/tools/) с официального сайта.
+Скачайте и установите [NDI Tools](https://ndi.video/tools/) с официального сайта.
 
 ### 2. Установка Python зависимостей
 
