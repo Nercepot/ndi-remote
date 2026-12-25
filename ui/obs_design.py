@@ -190,29 +190,77 @@ class OBSSourceList(tk.Frame):
     def add_source(self, name, info):
         """Добавляет источник в список."""
         short = info.get("short_name", name.split(".")[-1])
+        is_selected = (name == self.selected)
         
+        # Контейнер элемента
         item = tk.Frame(
             self.scrollable,
+            bg=OBSColors.BORDER,
+            bd=0,
+        )
+        item.pack(fill="x", padx=2, pady=2)
+        
+        # Фон элемента (внутри контейнера)
+        item_bg = tk.Frame(
+            item,
             bg=OBSColors.SOURCE_BG,
             bd=1,
             relief="solid",
         )
-        item.pack(fill="x", padx=4, pady=2)
-        item.bind("<Enter>", lambda e: item.configure(bg=OBSColors.BG_HOVER))
-        item.bind("<Leave>", lambda e: item.configure(bg=OBSColors.SOURCE_BG))
-        item.bind("<Button-1>", lambda e: self.on_source_selected(name))
+        item_bg.pack(fill="x", padx=1)
+        item_bg.bind("<Enter>", lambda e: item_bg.configure(bg=OBSColors.BG_HOVER))
+        item_bg.bind("<Leave>", lambda e: item_bg.configure(bg=OBSColors.SOURCE_BG))
         
-        tk.Label(
-            item,
-            text=f"📹 {short}",
+        # Выделение выбранного источника
+        if is_selected:
+            item_bg.configure(bg=OBSColors.ACCENT)
+            item_bg.bind("<Enter>", lambda e: item_bg.configure(bg=OBSColors.ACCENT_HOVER))
+            item_bg.bind("<Leave>", lambda e: item_bg.configure(bg=OBSColors.ACCENT))
+        
+        # Кнопка-индикатор (сначала)
+        indicator = tk.Canvas(
+            item_bg,
+            width=16,
+            height=16,
             bg=OBSColors.SOURCE_BG,
-            fg=OBSColors.TEXT,
-            font=("Segoe UI", 9),
-            padx=8,
-            pady=4,
+            highlightthickness=0,
+            bd=0,
+            cursor="hand2",
+        )
+        indicator.pack(side="left", padx=4, pady=3)
+        indicator.create_oval(3, 3, 13, 13, fill=OBSColors.SUCCESS if is_selected else OBSColors.TEXT_DIM)
+        indicator.bind("<Button-1>", lambda e: self.on_source_selected(name))
+        
+        # Название источника
+        tk.Label(
+            item_bg,
+            text=f"{short}",
+            bg=OBSColors.SOURCE_BG,
+            fg=OBSColors.TEXT if not is_selected else OBSColors.TEXT,
+            font=("Segoe UI", 9, "bold"),
+            padx=4,
+            pady=2,
         ).pack(side="left")
         
-        self.items[name] = item
+        # Кнопка "Смотреть" справа
+        watch_btn = tk.Button(
+            item_bg,
+            text="▶",
+            bg=OBSColors.BG_LIGHT,
+            fg=OBSColors.TEXT,
+            font=("Segoe UI", 7, "bold"),
+            bd=0,
+            relief="flat",
+            padx=6,
+            pady=2,
+            cursor="hand2",
+            activebackground=OBSColors.ACCENT,
+            activeforeground=OBSColors.TEXT,
+        )
+        watch_btn.pack(side="right", padx=4)
+        watch_btn.bind("<Button-1>", lambda e: self.on_source_selected(name))
+        
+        self.items[name] = item_bg
     
     def remove_source(self, name):
         """Удаляет источник из списка."""
@@ -222,12 +270,23 @@ class OBSSourceList(tk.Frame):
     
     def on_source_selected(self, name):
         """Обработка выбора источника."""
+        # Снимаем выделение с предыдущего
         if self.selected and self.selected in self.items:
             self.items[self.selected].configure(bg=OBSColors.SOURCE_BG)
+            # Обновляем индикатор
+            canvas = self.items[self.selected].winfo_children()[0]
+            if isinstance(canvas, tk.Canvas):
+                canvas.delete("all")
+                canvas.create_oval(3, 3, 13, 13, fill=OBSColors.TEXT_DIM)
         
         self.selected = name
         if name in self.items:
             self.items[name].configure(bg=OBSColors.ACCENT)
+            # Обновляем индикатор
+            canvas = self.items[name].winfo_children()[0]
+            if isinstance(canvas, tk.Canvas):
+                canvas.delete("all")
+                canvas.create_oval(3, 3, 13, 13, fill=OBSColors.SUCCESS)
         
         if self.on_select:
             self.on_select(name)
