@@ -103,9 +103,9 @@ class NDIRemoteApp:
             self.manager.initialize()
             self._start_finder()
             
-            # Ждём пока finder найдёт источники
+            # Ждём пока finder найдёт источники и receiver начнёт захват
             import time
-            time.sleep(3)
+            time.sleep(5)
             sources = self.manager.get_sources()
             print(f"LIVE: найдено источников={len(sources)}")
             
@@ -113,7 +113,7 @@ class NDIRemoteApp:
                 # Пробуем подписаться и захватить кадр
                 test_name = list(self.manager.sources.keys())[0]
                 self.manager.subscribe(test_name)
-                time.sleep(2)
+                time.sleep(3)
                 frame = self.manager.get_frame(test_name)
                 
                 if frame:

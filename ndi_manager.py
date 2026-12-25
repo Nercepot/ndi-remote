@@ -159,8 +159,16 @@ class RealNDIManager:
             print(f"LIVE ERROR: {e}")
             raise
 
+    def _start_finder(self):
+        """Запускает поток поиска источников."""
+        import NDIlib as ndi
+        if not self.ndi_instance:
+            self.ndi_instance = ndi.find_create_v2()
+        self.finders["main"] = self.ndi_instance
+        self._finder_thread = NDIFinderThread(self.ndi_instance, self)
+        self._finder_thread.start()
+
     def shutdown(self):
-        """Останавливает NDI."""
         self.running = False
         time.sleep(0.5)
 
@@ -192,14 +200,6 @@ class RealNDIManager:
         self._recv_threads.clear()
         self._frame_queues.clear()
 
-    def _start_finder(self):
-        """Запускает поток поиска источников."""
-        import NDIlib as ndi
-        self.ndi_instance = ndi.find_create_v2()
-        self.finders["main"] = self.ndi_instance
-        self._finder_thread = NDIFinderThread(self.ndi_instance, self)
-        self._finder_thread.start()
-
     def get_sources(self):
         """Возвращает словарь источников."""
         with self.lock:
@@ -219,7 +219,11 @@ class RealNDIManager:
 
         try:
             import NDIlib as ndi
-            recv = ndi.RecvCreateV3(source)
+            # RecvCreateV3 — это settings обёртка, recv_create_v3() создаёт receiver capsule
+            settings = ndi.RecvCreateV3(source)
+            recv = ndi.recv_create_v3(settings)
+            if not recv:
+                raise RuntimeError("recv_create_v3 returned None")
             self.receivers[source_name] = recv
 
             q = queue.Queue(maxsize=5)
@@ -339,38 +343,75 @@ class NDIRecvThread(threading.Thread):
         self._error_shown = False
 
     def run(self):
+        """Фоновый поток приёма NDI кадров."""
+        try:
+            from PIL import Image
+            import numpy as np
+        except ImportError:
+            self.running = False
+            return
+
         while self.running:
             try:
                 import NDIlib as ndi
-                from PIL import Image
 
-                # Пытаемся захватить кадр (только первый раз показываем ошибку)
-                if not hasattr(self, '_captured') or not self._captured:
-                    try:
-                        frame_type, video_frame, audio_frame, meta_frame = \
-                            ndi.recv_capture_v3(self.recv, 100, True, True, True)
-                        self._captured = True
-
-                        if video_frame and video_frame.type == ndi.FRAME_TYPE_VIDEO:
-                            try:
-                                width = video_frame.X
-                                height = video_frame.Y
-                                data = bytes(video_frame.data)
-                                img = Image.frombytes("RGBA", (width, height), data)
-                                self.frame_queue.put(img, block=False)
-                            except Exception:
-                                pass
-
-                        if video_frame:
-                            ndi.recv_free_video_v2(self.recv, video_frame)
-                    except TypeError:
-                        if not self._error_shown:
-                            print("LIVE: ndi-python не поддерживает захват кадров (баг библиотеки)")
-                            self._error_shown = True
-                        self.running = False
-                        break
-                else:
+                # Захватываем кадр непрерывно
+                try:
+                    frame_type, video_frame, audio_frame, meta_frame = \
+                        ndi.recv_capture_v3(self.recv, 100, True, True, True)
+                except Exception as e:
+                    if not self._error_shown:
+                        print(f"LIVE: Ошибка recv_capture_v3: {e}")
+                        self._error_shown = True
                     time.sleep(0.1)
+                    continue
+
+                # Проверяем тип кадра
+                if video_frame is not None and frame_type == ndi.FRAME_TYPE_VIDEO:
+                    try:
+                        # VideoFrameV2Wrapper свойства (pybind11)
+                        width = int(video_frame.xres)
+                        height = int(video_frame.yres)
+                        fourcc = video_frame.FourCC
+                        
+                        # Конвертируем numpy array в PIL Image
+                        data = np.asarray(video_frame.data)
+                        
+                        # Поддержка разных FourCC форматов
+                        if fourcc == ndi.FOURCC_VIDEO_TYPE_BGRA:
+                            img = Image.fromarray(data, "RGBA")
+                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBA:
+                            img = Image.fromarray(data, "RGBA")
+                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY:
+                            # UYVY → RGB конвертация через OpenCV или PIL
+                            # UYVY to RGB conversion manually
+                            uyvy = data.astype(np.uint16).view()
+                            # Простая конвертация: UYVY → RGB
+                            img = Image.fromarray(data, "UYVY")
+                            img = img.convert("RGB")
+                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBX:
+                            img = Image.fromarray(data, "RGBA")
+                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_BGRX:
+                            img = Image.fromarray(data, "BGRX")
+                            img = img.convert("RGB")
+                        else:
+                            # По умолчанию пробуем RGB
+                            img = Image.fromarray(data)
+
+                        try:
+                            self.frame_queue.put(img, block=False)
+                        except queue.Full:
+                            pass
+
+                    except Exception as e2:
+                        pass
+
+                # Освобождаем видео кадр (если есть)
+                if video_frame is not None:
+                    try:
+                        ndi.recv_free_video_v2(self.recv, video_frame)
+                    except Exception:
+                        pass
 
             except Exception:
                 if not self.running:
