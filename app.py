@@ -50,16 +50,19 @@ class NDIRemoteApp:
         main = tk.Frame(self.root, bg=OBSColors.BG_DARK)
         main.pack(fill="both", expand=True, padx=4, pady=4)
         
-        left = tk.Frame(main, bg=OBSColors.PANEL_BG, bd=1, relief="raised")
-        left.pack(side="left", fill="both", padx=2, pady=2)
-        self.source_list = OBSSourceList(left, on_select=self._on_source_selected)
-        self.source_list.pack(fill="both", expand=True)
+        # Верхняя панель — Preview монитор
+        top = tk.Frame(main, bg=OBSColors.PANEL_BG, bd=1, relief="raised")
+        top.pack(fill="both", expand=True, padx=2, pady=(0, 2))
         
-        right = tk.Frame(main, bg=OBSColors.PANEL_BG, bd=1, relief="raised")
-        right.pack(side="right", fill="both", expand=True, padx=2, pady=2)
-        
-        self.video_monitor = OBSMonitor(right, title="Preview", size=(640, 360))
+        self.video_monitor = OBSMonitor(top, title="Preview", size=(640, 360))
         self.video_monitor.pack(fill="both", expand=True)
+        
+        # Нижняя панель — источники NDI
+        bottom = tk.Frame(main, bg=OBSColors.PANEL_BG, bd=1, relief="raised")
+        bottom.pack(fill="x", padx=2, pady=(0, 2))
+        
+        self.source_list = OBSSourceList(bottom, on_select=self._on_source_selected)
+        self.source_list.pack(fill="both", expand=True)
         
         self.status_bar = OBSStatusBar(self.root)
         self.status_bar.pack(fill="x")
