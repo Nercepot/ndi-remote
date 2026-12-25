@@ -5,7 +5,7 @@
 import tkinter as tk
 from tkinter import messagebox
 from datetime import datetime
-from config import Theme, get_mode
+from config import Theme, get_mode, check_dependencies
 from ndi_manager import DemoNDIManager, RealNDIManager
 from ui.panels import VideoPreviewFrame, ControlBarFrame, StatusFrame, SourceListFrame
 
@@ -20,8 +20,12 @@ class NDIRemoteApp:
         self.root.minsize(800, 500)
         self.root.configure(bg=Theme.BG_DARK)
 
+        # Проверяем зависимости
+        deps = check_dependencies()
+        print(f"=== {'='*50}\n  NDI Virtual Remote Control — checking dependencies\n  PIL: {deps['pil']}\n  NDI: {deps['ndi']}\n  tkinter: {deps['tkinter']}\n=== {'='*50}")
+        
         # Определяем режим
-        mode = get_mode({"ndi": True, "pil": True, "tkinter": True})
+        mode = get_mode(deps)
         self.status = mode  # Для UI
 
         # Создаём менеджер

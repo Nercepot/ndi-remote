@@ -163,7 +163,10 @@ class VideoPreviewFrame(ttk.Frame):
             self.photo = pil_to_photo(placeholder)
             if self.photo:
                 self.video_canvas.create_image(320, 180, image=self.photo, anchor="center")
-        except Exception:
+            else:
+                self.video_canvas.create_text(320, 180, text="Нет PIL", fill=Theme.TEXT_SECONDARY)
+        except Exception as e:
+            print(f"VideoPreviewFrame init error: {e}")
             self.video_canvas.create_text(320, 180, text="Нет PIL", fill=Theme.TEXT_SECONDARY)
 
         info_frame = tk.Frame(self, bg=Theme.BG_MID, padx=10, pady=8)
