@@ -37,6 +37,10 @@ class NDIRemoteApp:
         self.root.after(1000, self._ui_update_loop)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
+        # Текущий выбранный источник и ID after-цикла
+        self.current_source = None
+        self._frame_loop_id = None
+
     def _setup_ui(self):
         """OBS Studio дизайн."""
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
@@ -60,6 +64,12 @@ class NDIRemoteApp:
         self.status_bar = OBSStatusBar(self.root)
         self.status_bar.pack(fill="x")
 
+    def _stop_frame_loop(self):
+        """Останавливает текущий frame loop."""
+        if self._frame_loop_id:
+            self.root.after_cancel(self._frame_loop_id)
+            self._frame_loop_id = None
+
     def _start_demo(self):
         self.status_bar.set_status("DEMO режим — запущен")
 
@@ -79,7 +89,7 @@ class NDIRemoteApp:
                 frame = self.manager.get_frame(test_name)
                 
                 if frame:
-                    print("LIVE: ✓ Захват кадров работает")
+                    print("LIVE: OK — захват кадров работает")
                     self.status_bar.set_status("LIVE режим — NDI работает")
                 else:
                     print("LIVE: Захват кадров не работает → DEMO")
@@ -96,17 +106,6 @@ class NDIRemoteApp:
             self.manager = DemoNDIManager()
             self.status_bar.set_status("DEMO режим — запущен")
 
-    def _start_finder(self):
-        try:
-            import NDIlib as ndi
-            self.manager.ndi_instance = ndi.find_create_v2()
-            self.manager.finders["main"] = self.manager.ndi_instance
-            self.manager._finder_thread = NDIFinderThread(self.manager.ndi_instance, self.manager)
-            self.manager._finder_thread.start()
-            print("Finder started")
-        except Exception as e:
-            print(f"Ошибка запуска finder: {e}")
-
     def _ui_update_loop(self):
         sources = self.manager.get_sources()
         self.source_list.update_sources(sources)
@@ -116,23 +115,44 @@ class NDIRemoteApp:
         self.root.after(1000, self._ui_update_loop)
 
     def _on_source_selected(self, name):
-        if name:
+        """При выборе источника — подписываемся и запускаем frame loop."""
+        if name == self.current_source:
+            return  # Уже выбран
+        
+        # Останавливаем старый frame loop
+        self._stop_frame_loop()
+        
+        # Отписываемся от старого источника
+        if self.current_source and isinstance(self.manager, RealNDIManager):
+            self.manager.unsubscribe(self.current_source)
+        
+        self.current_source = name
+        
+        # Подписываемся на новый источник
+        if isinstance(self.manager, RealNDIManager):
             self.manager.subscribe(name)
-            self.video_monitor.set_placeholder(f"Источник: {name.split('.')[-1]}")
-            self.video_monitor.update_status("preview")
-            self._start_frame_loop(name)
-        else:
-            self.video_monitor.set_placeholder("Выберите источник")
+        
+        self.video_monitor.set_placeholder(f"Источник: {name.split('.')[-1]}")
+        self.video_monitor.update_status("preview")
+        
+        # Запускаем новый frame loop
+        self._start_frame_loop(name)
 
     def _start_frame_loop(self, source_name):
+        """Запускает цикл обновления кадров с правильным stop."""
         def update():
             frame = self.manager.get_frame(source_name)
             if frame:
                 self.video_monitor.set_frame(frame)
-            self.root.after(33, update)
+                self.video_monitor.update_status("program")
+            
+            # Планируем следующий кадр через 33ms (~30fps)
+            self._frame_loop_id = self.root.after(33, update)
+        
         update()
 
     def _on_close(self):
+        self._stop_frame_loop()
         self.manager.running = False
         if isinstance(self.manager, RealNDIManager):
             self.manager.shutdown()
