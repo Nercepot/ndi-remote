@@ -336,6 +336,7 @@ class NDIRecvThread(threading.Thread):
         self.manager = manager
         self.running = True
         self.error = None
+        self._error_shown = False  # Показываем ошибку только один раз
 
     def run(self):
         while self.running:
@@ -344,18 +345,8 @@ class NDIRecvThread(threading.Thread):
                 from PIL import Image
 
                 # Пытаемся захватить кадр
-                try:
-                    frame_type, video_frame, audio_frame, meta_frame = \
-                        ndi.recv_capture_v3(self.recv, 100, True, True, True)
-                except TypeError as e:
-                    # ndi-python баг: не может передать receiver в функцию
-                    if self.error is None:
-                        print(f"NDI ERROR: {e}")
-                        print("NDI ERROR: recv_capture_v3 требует C++ pointer, а не Python wrapper")
-                        print("NDI ERROR: Это известная проблема ndi-python, переключение в DEMO")
-                        self.error = str(e)
-                    self.running = False
-                    break
+                frame_type, video_frame, audio_frame, meta_frame = \
+                    ndi.recv_capture_v3(self.recv, 100, True, True, True)
 
                 if video_frame and video_frame.type == ndi.FRAME_TYPE_VIDEO:
                     try:
@@ -365,14 +356,27 @@ class NDIRecvThread(threading.Thread):
                         img = Image.frombytes("RGBA", (width, height), data)
                         self.frame_queue.put(img, block=False)
                     except Exception as e2:
-                        print(f"Frame process error: {e2}")
+                        if not self._error_shown:
+                            print(f"Frame process error: {e2}")
+                            self._error_shown = True
 
                 if video_frame:
                     ndi.recv_free_video_v2(self.recv, video_frame)
 
+            except TypeError as e:
+                # Баг ndi-python: не может передать receiver в функцию
+                if not self._error_shown:
+                    print(f"LIVE: Ошибка захвата кадров ndi-python")
+                    print(f"LIVE: recv_capture_v3 требует C++ pointer, а не Python wrapper")
+                    print(f"LIVE: Приложение переключено в DEMO режим")
+                    self._error_shown = True
+                self.running = False
+                break
+
             except Exception as e:
                 if not self.running:
                     break
-                if self.error is None:
+                if not self._error_shown:
                     self.error = str(e)
+                    self._error_shown = True
                 time.sleep(0.05)

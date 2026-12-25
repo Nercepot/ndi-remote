@@ -104,32 +104,30 @@ class NDIRemoteApp:
             self._start_finder()
             sources = self.manager.get_sources()
             print(f"LIVE: найдено источников={len(sources)}")
-            for name, info in sources.items():
-                print(f"  Источник: {info.get('ndi_name', name)}")
-            self.status_bar.set_status("NDI инициализирован. Поиск источников...")
             
-            # Тестируем захват кадров
-            if sources:
-                first_source = list(sources.values())[0]
+            # Тестируем захват кадров (ошибки подавляются)
+            if sources and list(self.manager.sources.keys()):
                 try:
-                    self.manager.subscribe(list(self.manager.sources.keys())[0])
-                    time.sleep(1)
-                    frame = self.manager.get_frame(list(self.manager.sources.keys())[0])
+                    test_name = list(self.manager.sources.keys())[0]
+                    self.manager.subscribe(test_name)
+                    import time
+                    time.sleep(2)
+                    frame = self.manager.get_frame(test_name)
                     if frame:
-                        print("LIVE: захват кадров работает")
+                        print("LIVE: ✓ Захват кадров работает")
                     else:
-                        print("LIVE: захват кадров не работает, переключение в DEMO")
+                        print("LIVE: ✗ Захват кадров не работает → DEMO")
                         self.manager = DemoNDIManager()
-                        self.status_bar.set_status("DEMO режим — баг ndi-python")
-                except Exception as e:
-                    print(f"LIVE: ошибка захвата кадров: {e}")
+                        self.status_bar.set_status("NDI найден, но захват кадров не работает (демо-режим)")
+                except Exception:
+                    print("LIVE: ✗ Ошибка захвата → DEMO")
                     self.manager = DemoNDIManager()
-                    self.status_bar.set_status("DEMO режим — баг ndi-python")
-                    
+                    self.status_bar.set_status("NDI найден, но захват кадров не работает (демо-режим)")
+            else:
+                self.status_bar.set_status("NDI инициализирован")
+                
         except Exception as e:
             print(f"LIVE ERROR: {e}")
-            import traceback
-            traceback.print_exc()
             self.status_bar.set_status(f"Ошибка NDI: {e}. DEMO режим")
             self.manager = DemoNDIManager()
             self.status_bar.set_status("DEMO режим — запущен")
