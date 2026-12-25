@@ -336,7 +336,7 @@ class NDIRecvThread(threading.Thread):
         self.manager = manager
         self.running = True
         self.error = None
-        self._error_shown = False  # Показываем ошибку только один раз
+        self._error_shown = False
 
     def run(self):
         while self.running:
@@ -344,39 +344,35 @@ class NDIRecvThread(threading.Thread):
                 import NDIlib as ndi
                 from PIL import Image
 
-                # Пытаемся захватить кадр
-                frame_type, video_frame, audio_frame, meta_frame = \
-                    ndi.recv_capture_v3(self.recv, 100, True, True, True)
-
-                if video_frame and video_frame.type == ndi.FRAME_TYPE_VIDEO:
+                # Пытаемся захватить кадр (только первый раз показываем ошибку)
+                if not hasattr(self, '_captured') or not self._captured:
                     try:
-                        width = video_frame.X
-                        height = video_frame.Y
-                        data = bytes(video_frame.data)
-                        img = Image.frombytes("RGBA", (width, height), data)
-                        self.frame_queue.put(img, block=False)
-                    except Exception as e2:
+                        frame_type, video_frame, audio_frame, meta_frame = \
+                            ndi.recv_capture_v3(self.recv, 100, True, True, True)
+                        self._captured = True
+
+                        if video_frame and video_frame.type == ndi.FRAME_TYPE_VIDEO:
+                            try:
+                                width = video_frame.X
+                                height = video_frame.Y
+                                data = bytes(video_frame.data)
+                                img = Image.frombytes("RGBA", (width, height), data)
+                                self.frame_queue.put(img, block=False)
+                            except Exception:
+                                pass
+
+                        if video_frame:
+                            ndi.recv_free_video_v2(self.recv, video_frame)
+                    except TypeError:
                         if not self._error_shown:
-                            print(f"Frame process error: {e2}")
+                            print("LIVE: ndi-python не поддерживает захват кадров (баг библиотеки)")
                             self._error_shown = True
+                        self.running = False
+                        break
+                else:
+                    time.sleep(0.1)
 
-                if video_frame:
-                    ndi.recv_free_video_v2(self.recv, video_frame)
-
-            except TypeError as e:
-                # Баг ndi-python: не может передать receiver в функцию
-                if not self._error_shown:
-                    print(f"LIVE: Ошибка захвата кадров ndi-python")
-                    print(f"LIVE: recv_capture_v3 требует C++ pointer, а не Python wrapper")
-                    print(f"LIVE: Приложение переключено в DEMO режим")
-                    self._error_shown = True
-                self.running = False
-                break
-
-            except Exception as e:
+            except Exception:
                 if not self.running:
                     break
-                if not self._error_shown:
-                    self.error = str(e)
-                    self._error_shown = True
                 time.sleep(0.05)

@@ -102,29 +102,29 @@ class NDIRemoteApp:
         try:
             self.manager.initialize()
             self._start_finder()
+            
+            # Ждём пока finder найдёт источники
+            import time
+            time.sleep(3)
             sources = self.manager.get_sources()
             print(f"LIVE: найдено источников={len(sources)}")
             
-            # Тестируем захват кадров (ошибки подавляются)
-            if sources and list(self.manager.sources.keys()):
-                try:
-                    test_name = list(self.manager.sources.keys())[0]
-                    self.manager.subscribe(test_name)
-                    import time
-                    time.sleep(2)
-                    frame = self.manager.get_frame(test_name)
-                    if frame:
-                        print("LIVE: ✓ Захват кадров работает")
-                    else:
-                        print("LIVE: ✗ Захват кадров не работает → DEMO")
-                        self.manager = DemoNDIManager()
-                        self.status_bar.set_status("NDI найден, но захват кадров не работает (демо-режим)")
-                except Exception:
-                    print("LIVE: ✗ Ошибка захвата → DEMO")
+            if sources:
+                # Пробуем подписаться и захватить кадр
+                test_name = list(self.manager.sources.keys())[0]
+                self.manager.subscribe(test_name)
+                time.sleep(2)
+                frame = self.manager.get_frame(test_name)
+                
+                if frame:
+                    print("LIVE: ✓ Захват кадров работает")
+                    self.status_bar.set_status("LIVE режим — NDI работает")
+                else:
+                    print("LIVE: Захват кадров не работает → DEMO")
                     self.manager = DemoNDIManager()
-                    self.status_bar.set_status("NDI найден, но захват кадров не работает (демо-режим)")
+                    self.status_bar.set_status("NDI найден, но захват кадров не работает (DEMO)")
             else:
-                self.status_bar.set_status("NDI инициализирован")
+                self.status_bar.set_status("NDI инициализирован, источники не найдены")
                 
         except Exception as e:
             print(f"LIVE ERROR: {e}")
