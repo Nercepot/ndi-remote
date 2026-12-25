@@ -7,6 +7,8 @@ import threading
 import time
 import queue
 
+from color_utils import uyvy_to_rgb, uyvy_to_rgb_fast
+
 
 # ============================================================
 # DEMO менеджер (для демонстрации без NDI)
@@ -386,13 +388,8 @@ class NDIRecvThread(threading.Thread):
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBA:
                             img = Image.fromarray(np.asarray(data), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY:
-                            # UYVY: каждый пиксель = [U_or_V, Y]
-                            y = data[:, :, 1].astype(np.float64)
-                            c = data[:, :, 0].astype(np.float64)
-                            r = np.clip(y + 1.402 * (c - 128), 0, 255).astype(np.uint8)
-                            g = np.clip(y - 0.714 * (c - 128), 0, 255).astype(np.uint8)
-                            b = np.clip(y + 1.772 * (c - 128), 0, 255).astype(np.uint8)
-                            rgb = np.stack([r, g, b], axis=-1)
+                            # Оптимизированная UYVY to RGB конвертация
+                            rgb = uyvy_to_rgb(data, width, height)
                             img = Image.fromarray(rgb, "RGB")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBX:
                             img = Image.fromarray(np.asarray(data), "RGBA")
