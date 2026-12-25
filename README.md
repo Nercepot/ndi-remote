@@ -1,15 +1,16 @@
-# NDI Virtual Remote Control Panel
+# NDI Broadcast Panel
 
-Профессиональный пульт для управления NDI-источниками в стиле OBS Studio.
+Профессиональная панель управления NDI-источниками в стиле видеосвитчера (ATEM, vMix, OBS).
 
 ## Возможности
 
 - 🔍 **Автоматический поиск** NDI источников в сети
-- 📺 **Предпросмотр** видео-потоков в реальном времени (30 fps)
-- 🎛️ **OBS Studio дизайн** — профессиональный интерфейс с тёмной темой
-- 🔄 **Автоматическое переключение** LIVE/DEMO режимов
-- ⚡ **Оптимизированная конвертация** UYVY → RGB через numpy
-- 🖥️ **Плавное переключение** источников без зависаний
+- 📺 **Dual Monitor** — Program (в эфире) + Preview (готово к переключению)
+- 🎛️ **Broadcast дизайн** — профессиональный интерфейс видеосвитчера
+- ⚡ **Параллельное видео** — оба монитора обновляются в реальном времени (30 fps)
+- 🔄 **CUT/FADE** — мгновенное или плавное переключение сцен
+- 📡 **Список источников** с выделением Program
+- ⚙️ **Автоматическое переключение** LIVE/DEMO режимов
 
 ## Режимы работы
 
@@ -18,7 +19,7 @@
 Работает с реальными NDI-источниками через `ndi-python` библиотеку.
 
 **Требования:**
-- NDI Runtime ([скачать])([[https://www.newtek.com/ndi/tools/](https://downloads.ndi.tv/Tools/NDI%206%20Tools.exe)])
+- [NDI Tools 6.x](https://ndi.video/tools/)
 - `ndi-python==6.3.2.6`
 - Pillow и numpy
 
@@ -34,7 +35,7 @@
 
 ## Установка
 
-### 1. Установка NDI Runtime
+### 1. Установка NDI Tools
 
 Скачайте и установите [NDI Tools](https://ndi.video/tools/) с официального сайта.
 
@@ -52,33 +53,61 @@ cd D:\python\ndi_remote
 .venv\Scripts\python.exe main.py
 ```
 
-## Интерфейс
+## Интерфейс Broadcast Panel
 
-### OBS Studio стиль
-- **Верхняя панель** — название приложения и индикатор режима (LIVE/DEMO)
-- **Левая панель** — список NDI источников с кнопками переключения
-- **Правая панель** — видеомонитор с индикатором статуса
-- **Нижняя строка** — статус приложения
+```
+┌─────────────────────────────────────────────────────┐
+│  🎛️ NDI Broadcast Panel         ● LIVE             │ ← Toolbar
+├──────────────────────┬──────────────────────────────┤
+│                      │                              │
+│   PROGRAM            │   PREVIEW                    │
+│   [🔴]               │   [🟠]                       │
+│   (в эфире)          │   (готово к переключению)    │
+│                      │                              │
+├──────────────────────┴──────────────────────────────┤
+│        [CUT]                 [FADE]                 │ ← Кнопки
+├─────────────────────────────────────────────────────┤
+│  📡 NDI Источники                                   │
+│  ● Source 1 (Program)       PVS                     │
+│  ● Source 2                   PVS                   │
+│  ● Source 3                   PVS                   │
+├─────────────────────────────────────────────────────┤
+│  LIVE | Sources: 3 | PGM: Source 1 | PVS: —         │ ← Status
+└─────────────────────────────────────────────────────┘
+```
+
+### Элементы интерфейса
+
+| Элемент | Описание |
+|---------|----------|
+| **Program (PGM)** | Красный индикатор — что транслируется/показывается |
+| **Preview (PVS)** | Оранжевый индикатор — готово к переключению |
+| **CUT** | Мгновенное переключение Preview → Program |
+| **FADE** | Плавное переключение (заглушка) |
+| **PVS кнопка** | Добавляет источник в Preview |
+| **Program highlight** | Источник выделен красным в списке |
 
 ### Управление
-- Клик по источнику в списке — переключение на источник
-- Кнопка ▶ — быстрый просмотр
-- Индикатор статуса: 🔴 ошибка, 🟡 preview, 🟢 program
+
+1. **Выбор источника** — клик по источнику в списке (добавляет в Preview и Program если пустой)
+2. **Просмотр Preview** — клик по PVS кнопке у источника
+3. **Переключение в эфир** — кнопка CUT (Preview → Program)
+4. **Строка статуса** — показывает текущие PGM и PVS источники
 
 ## Структура проекта
 
 ```
 ndi_remote/
-├── main.py              # Точка входа
-├── app.py               # Главное приложение
-├── config.py            # Настройки и темы
-├── color_utils.py       # Конвертация UYVY → RGB
-├── ndi_manager.py       # NDI менеджеры (LIVE/DEMO)
+├── main.py                  # Точка входа
+├── app.py                   # Broadcast Panel приложение
+├── config.py                # Настройки и темы
+├── color_utils.py           # Конвертация UYVY → RGB
+├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
 ├── ui/
-│   ├── obs_design.py    # OBS Studio дизайн
-│   └── widgets.py       # Виджеты
-├── requirements.txt     # Зависимости
-└── README.md            # Документация
+│   ├── broadcast_panel.py   # Broadcast Panel компоненты
+│   └── widgets.py           # Виджеты
+├── requirements.txt         # Зависимости
+└── README.md                # Документация
 ```
 
 ## Зависимости
@@ -127,29 +156,49 @@ rgb = np.stack([r, g, b], axis=-1)
 - Формула ITU-R BT.601 для точных цветов
 - Без интерполяции (она искажает цвета)
 
-### Архитектура приложения
+### Архитектура Broadcast Panel
 
 1. **Finder Thread** — фоновый поиск NDI источников
 2. **Receiver** — создаётся через `ndi.recv_create_v3(settings)`
 3. **Recv Thread** — фоновый захват кадров (~30 fps)
 4. **Frame Queue** — очередь кадров с maxsize=5
-5. **UI Update Loop** — обновление интерфейса каждый кадр
-6. **Source Switching** — корректное переключение с остановкой старых потоков
+5. **Program Loop** — отдельный after() цикл для Program монитора
+6. **Preview Loop** — отдельный after() цикл для Preview монитора
+7. **Dual Monitor** — оба монитора обновляются параллельно
+8. **CUT/FADE** — переключение сцен с управлением потоками
 
-### Управление источниками
+### Переключение сцен
 
 ```python
-def on_source_selected(self, name):
-    # Останавливаем старый frame loop
-    self._stop_frame_loop()
+def on_source_selected(self, name, as_preview=False):
+    # Останавливаем старые loop'ы
+    self._stop_program_loop()
+    self._stop_preview_loop()
     
-    # Отписываемся от старого источника
-    if self.current_source:
-        self.manager.unsubscribe(self.current_source)
-    
-    # Подписываемся на новый
+    # Подписываемся на новый источник
+    self.preview_source = name
     self.manager.subscribe(name)
-    self._start_frame_loop(name)
+    
+    # Если Program пустой — показываем тот же источник
+    if not self.program_source:
+        self.program_source = name
+        self.manager.subscribe(name)
+    
+    # Запускаем оба loop'а
+    self._start_program_loop(name)
+    self._start_preview_loop(name)
+
+def on_cut(self):
+    # Program = Preview
+    self.program_source = self.preview_source
+    
+    # Старый Program → Preview
+    if old_program:
+        self.preview_source = old_program
+    
+    # Обновляем оба монитора
+    self._start_program_loop(self.program_source)
+    self._start_preview_loop(self.preview_source)
 ```
 
 ## Использование ndi-python
@@ -187,7 +236,7 @@ ndi.destroy()
 
 - Windows 10/11
 - Python 3.14+
-- NDI Runtime 6.x
+- NDI Tools 6.x
 - NDI форматы: BGRA, RGBA, UYVY, RGBX, BGRX
 
 ## Лицензия
