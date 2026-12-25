@@ -1,6 +1,6 @@
 """
 Главное приложение — Broadcast Panel (Program + Preview).
-Стандартный формат видеосвитчера (ATEM, vMix, OBS).
+Оба монитора отображают видео параллельно.
 """
 
 import tkinter as tk
@@ -17,7 +17,7 @@ from ui.broadcast_panel import (
 
 
 class NDIRemoteApp:
-    """Broadcast Panel приложение для управления NDI источниками."""
+    """Broadcast Panel — Program + Preview с параллельным видео."""
 
     def __init__(self, root):
         self.root = root
@@ -26,16 +26,13 @@ class NDIRemoteApp:
         self.root.minsize(900, 600)
         self.root.configure(bg=BroadcastColors.BG_DARK)
 
-        # Проверяем зависимости
         deps = check_dependencies()
         print(f"=== NDI Broadcast Panel ===")
         print(f"PIL: {deps['pil']}, NDI: {deps['ndi']}")
         
-        # Определяем режим
         mode = get_mode(deps)
         self.status = mode
         
-        # Создаём менеджер
         if mode == "LIVE":
             self.manager = RealNDIManager()
         else:
@@ -52,41 +49,33 @@ class NDIRemoteApp:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         # Состояние сцен
-        self.program_source = None  # Что в эфире (Program)
-        self.preview_source = None  # Что готово к переключению (Preview)
-        self._frame_loop_id = None
+        self.program_source = None
+        self.preview_source = None
+        self._program_frame_id = None
+        self._preview_frame_id = None
 
     def _setup_ui(self):
         """Broadcast Panel дизайн."""
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
         
-        # Верхняя панель
         self.toolbar = BroadcastToolbar(self.root, mode=mode)
         self.toolbar.pack(fill="x")
         
-        # Основная область — два монитора
         main = tk.Frame(self.root, bg=BroadcastColors.BG_DARK)
         main.pack(fill="both", expand=True, padx=4, pady=4)
         
-        # Левый монитор — PROGRAM (в эфире)
+        # PROGRAM (в эфире)
         self.program_monitor = BroadcastMonitor(
-            main,
-            title="PROGRAM",
-            mode="program",
-            size=(640, 360),
+            main, title="PROGRAM", mode="program", size=(640, 360)
         )
         self.program_monitor.pack(side="left", fill="both", expand=True, padx=(0, 2))
         
-        # Правый монитор — PREVIEW (готово к переключению)
+        # PREVIEW (готово к переключению)
         self.preview_monitor = BroadcastMonitor(
-            main,
-            title="PREVIEW",
-            mode="preview",
-            size=(640, 360),
+            main, title="PREVIEW", mode="preview", size=(640, 360)
         )
         self.preview_monitor.pack(side="right", fill="both", expand=True, padx=(2, 0))
         
-        # Кнопки CUT / FADE
         self.buttons = BroadcastButtons(
             self.root,
             on_cut=self._on_cut,
@@ -94,28 +83,28 @@ class NDIRemoteApp:
         )
         self.buttons.pack(fill="x", padx=4, pady=4)
         
-        # Список источников
         self.source_list = BroadcastSourceList(
-            self.root,
-            on_select=self._on_source_selected,
+            self.root, on_select=self._on_source_selected
         )
         self.source_list.pack(fill="both", expand=True, padx=4, pady=(4, 0))
         
-        # Строка статуса
         self.status_bar = BroadcastStatusBar(self.root)
         self.status_bar.pack(fill="x")
 
     def _on_source_selected(self, name, as_preview=False):
-        """При выборе источника — добавляем в Preview."""
+        """Выбор источника → добавляет в Preview и Program."""
         if name == self.preview_source:
-            return  # Уже в Preview
+            return
         
-        # Останавливаем старый Preview loop
+        # Останавливаем старые loop'ы
+        self._stop_program_loop()
         self._stop_preview_loop()
         
-        # Если был предыдущий Preview, отписываемся
+        # Отписываемся от старых источников
         if self.preview_source and isinstance(self.manager, RealNDIManager):
             self.manager.unsubscribe(self.preview_source)
+        if self.program_source and self.program_source != self.preview_source:
+            self.manager.unsubscribe(self.program_source)
         
         self.preview_source = name
         
@@ -123,13 +112,26 @@ class NDIRemoteApp:
         if isinstance(self.manager, RealNDIManager):
             self.manager.subscribe(name)
         
-        self.preview_monitor.set_placeholder(f"Preview: {name.split('.')[-1]}")
+        # Если Program пустой — показываем тот же источник
+        if not self.program_source:
+            self.program_source = name
+            if isinstance(self.manager, RealNDIManager):
+                self.manager.subscribe(name)
+            self.program_monitor.set_source_name(self.program_source)
+            self.program_monitor.status_indicator.configure(bg=BroadcastColors.PROGRAM)
+        
+        self.preview_monitor.set_source_name(self.preview_source)
+        self.preview_monitor.status_indicator.configure(bg=BroadcastColors.PREVIEW)
+        
         self.source_list.set_program_highlight(self.program_source)
         
-        # Запускаем Preview loop
+        # Запускаем оба loop'а
+        self._start_program_loop(name)
         self._start_preview_loop(name)
         
-        self.status_bar.set_status(f"Preview → {name.split('.')[-1]} (нажмите CUT для переключения)")
+        self.status_bar.set_status(
+            f"Preview → {name.split('.')[-1]} | PGM: {self.program_source.split('.')[-1] if self.program_source else '—'}"
+        )
 
     def _on_cut(self):
         """Мгновенное переключение Preview → Program."""
@@ -138,41 +140,59 @@ class NDIRemoteApp:
         
         old_program = self.program_source
         
-        # Program теперь = то что было в Preview
+        # Program = Preview
         self.program_source = self.preview_source
         self.program_monitor.set_source_name(self.program_source)
+        self.program_monitor.status_indicator.configure(bg=BroadcastColors.PROGRAM)
         
-        # Обновляем индикатор Program
-        self.program_monitor.status_indicator.configure(
-            bg=BroadcastColors.PROGRAM
-        )
-        
-        # Если был предыдущий Program, можно отправить в Preview
+        # Если был старый Program — отправляем в Preview
         if old_program:
             self.preview_source = old_program
+            if isinstance(self.manager, RealNDIManager):
+                self.manager.subscribe(old_program)
             self.preview_monitor.set_source_name(self.preview_source)
-            self.preview_monitor.status_indicator.configure(
-                bg=BroadcastColors.PREVIEW
-            )
-        else:
-            self.preview_source = None
-            self.preview_monitor.set_placeholder("Preview пуст")
+            self.preview_monitor.status_indicator.configure(bg=BroadcastColors.PREVIEW)
+            
+            # Останавливаем старый Preview loop, запускаем новый
+            self._stop_preview_loop()
+            self._start_preview_loop(old_program)
         
-        # Обновляем список источников
+        # Обновляем оба loop'а на новый источник
+        self._stop_program_loop()
+        self._start_program_loop(self.program_source)
+        
+        # Обновляем список
         sources = self.manager.get_sources()
         self.source_list.update_sources(sources, program_source=self.program_source)
         
-        self.status_bar.set_status(f"CUT: {old_program.split('.')[-1] if old_program else 'null'} → {self.program_source.split('.')[-1]}")
+        self.status_bar.set_status(
+            f"CUT: {old_program.split('.')[-1] if old_program else 'null'} → {self.program_source.split('.')[-1]}"
+        )
 
     def _on_fade(self):
-        """Плавное переключение (заглушка)."""
-        self._on_cut()  # Пока как CUT, можно добавить анимацию
-        
+        """Плавное переключение (пока как CUT)."""
+        self._on_cut()
+
+    def _stop_program_loop(self):
+        """Останавливает Program frame loop."""
+        if self._program_frame_id:
+            self.root.after_cancel(self._program_frame_id)
+            self._program_frame_id = None
+
     def _stop_preview_loop(self):
         """Останавливает Preview frame loop."""
-        if self._frame_loop_id:
-            self.root.after_cancel(self._frame_loop_id)
-            self._frame_loop_id = None
+        if self._preview_frame_id:
+            self.root.after_cancel(self._preview_frame_id)
+            self._preview_frame_id = None
+
+    def _start_program_loop(self, source_name):
+        """Запускает цикл обновления Program."""
+        def update():
+            frame = self.manager.get_frame(source_name)
+            if frame:
+                self.program_monitor.set_frame(frame)
+            self._program_frame_id = self.root.after(33, update)
+        update()
 
     def _start_preview_loop(self, source_name):
         """Запускает цикл обновления Preview."""
@@ -180,18 +200,8 @@ class NDIRemoteApp:
             frame = self.manager.get_frame(source_name)
             if frame:
                 self.preview_monitor.set_frame(frame)
-                self.preview_monitor.status_indicator.configure(
-                    bg=BroadcastColors.PREVIEW
-                )
-            
-            self._frame_loop_id = self.root.after(33, update)
-        
+            self._preview_frame_id = self.root.after(33, update)
         update()
-
-    def _stop_frame_loop(self):
-        """Останавливает Program frame loop."""
-        # Унаследовано от Preview logic
-        pass
 
     def _start_demo(self):
         self.status_bar.set_status("DEMO режим — запущен")
@@ -213,6 +223,10 @@ class NDIRemoteApp:
                 
                 if frame:
                     print("LIVE: OK")
+                    self.program_source = test_name
+                    self.program_monitor.set_source_name(self.program_source)
+                    self.program_monitor.status_indicator.configure(bg=BroadcastColors.PROGRAM)
+                    self._start_program_loop(test_name)
                     self.status_bar.set_status("LIVE режим — готов")
                 else:
                     self.manager = DemoNDIManager()
@@ -236,6 +250,7 @@ class NDIRemoteApp:
         self.root.after(1000, self._ui_update_loop)
 
     def _on_close(self):
+        self._stop_program_loop()
         self._stop_preview_loop()
         self.manager.running = False
         if isinstance(self.manager, RealNDIManager):
