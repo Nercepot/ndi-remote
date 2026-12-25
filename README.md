@@ -1,15 +1,16 @@
-# NDI Broadcast Panel
+# NDI Broadcast Panel (vMix Style)
 
-Профессиональная панель управления NDI-источниками в стиле видеосвитчера (ATEM, vMix, OBS).
+Профессиональная панель управления NDI-источниками в стиле видеосвитчера vMix.
 
 ## Возможности
 
 - 🔍 **Автоматический поиск** NDI источников в сети
-- 📺 **Dual Monitor** — Program (в эфире) + Preview (готово к переключению)
-- 🎛️ **Broadcast дизайн** — профессиональный интерфейс видеосвитчера
-- ⚡ **Параллельное видео** — оба монитора обновляются в реальном времени (30 fps)
-- 🔄 **CUT/FADE** — мгновенное или плавное переключение сцен
-- 📡 **Список источников** с выделением Program
+- 📺 **Dual Monitor** — Program (красный) + Preview (оранжевый) в реальном времени
+- 🎛️ **vMix дизайн** — профессиональный тёмный интерфейс видеосвитчера
+- ⚡ **Параллельное видео** — оба монитора обновляются (~30 fps)
+- 🎯 **PGM/PVS кнопки** — выбор сцены для каждого источника
+- 🔄 **CUT/FADE** — мгновенное или плавное переключение
+- 📡 **Первый источник в Preview** — автоматически при запуске
 - ⚙️ **Автоматическое переключение** LIVE/DEMO режимов
 
 ## Режимы работы
@@ -31,7 +32,7 @@
 
 ### DEMO режим
 
-Автоматически активируется если NDI Runtime не установлен или источников не найдено. Генерирует тестовые видеопотоки для демонстрации интерфейса.
+Автоматически активируется если NDI Runtime не установлен или источников не найдено.
 
 ## Установка
 
@@ -53,58 +54,67 @@ cd D:\python\ndi_remote
 .venv\Scripts\python.exe main.py
 ```
 
-## Интерфейс Broadcast Panel
+## Интерфейс vMix
 
 ```
-┌─────────────────────────────────────────────────────┐
-│  🎛️ NDI Broadcast Panel         ● LIVE             │ ← Toolbar
-├──────────────────────┬──────────────────────────────┤
-│                      │                              │
-│   PROGRAM            │   PREVIEW                    │
-│   [🔴]               │   [🟠]                       │
-│   (в эфире)          │   (готово к переключению)    │
-│                      │                              │
-├──────────────────────┴──────────────────────────────┤
-│        [CUT]                 [FADE]                 │ ← Кнопки
-├─────────────────────────────────────────────────────┤
-│  📡 NDI Источники                                   │
-│  ● Source 1 (Program)       PVS                     │
-│  ● Source 2                   PVS                   │
-│  ● Source 3                   PVS                   │
-├─────────────────────────────────────────────────────┤
-│  LIVE | Sources: 3 | PGM: Source 1 | PVS: —         │ ← Status
-└─────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────┐
+│  🎛️ NDI Broadcast Panel (vMix)       ● LIVE       │ ← Toolbar
+├──────────────────────┬─────────────────────────────┤
+│                      │                             │
+│   PROGRAM [🔴]       │   PREVIEW [🟠]              │
+│   (в эфире)          │   (готово к переключению)   │
+│                      │                             │
+├──────────────────────┴─────────────────────────────┤
+│          [CUT]                 [FADE]              │ ← Кнопки
+├────────────────────────────────────────────────────┤
+│  📡 NDI Источники                                  │
+│  Source 1              PGM   PVS                   │
+│  Source 2              PGM   PVS                   │
+│  Source 3              PGM   PVS                   │
+├────────────────────────────────────────────────────┤
+│  LIVE | Sources: 3 | PGM: Source 1 | PVS: —        │ ← Status
+└────────────────────────────────────────────────────┘
 ```
 
 ### Элементы интерфейса
 
 | Элемент | Описание |
 |---------|----------|
-| **Program (PGM)** | Красный индикатор — что транслируется/показывается |
+| **Program (PGM)** | Красный индикатор — что транслируется |
 | **Preview (PVS)** | Оранжевый индикатор — готово к переключению |
+| **PGM кнопка** | Добавляет источник в Program |
+| **PVS кнопка** | Добавляет источник в Preview |
 | **CUT** | Мгновенное переключение Preview → Program |
 | **FADE** | Плавное переключение (заглушка) |
-| **PVS кнопка** | Добавляет источник в Preview |
 | **Program highlight** | Источник выделен красным в списке |
 
 ### Управление
 
-1. **Выбор источника** — клик по источнику в списке (добавляет в Preview и Program если пустой)
-2. **Просмотр Preview** — клик по PVS кнопке у источника
-3. **Переключение в эфир** — кнопка CUT (Preview → Program)
-4. **Строка статуса** — показывает текущие PGM и PVS источники
+| Действие | Результат |
+|----------|-----------|
+| Клик по источнику | Добавляет в Preview |
+| PVS кнопка | Добавляет в Preview |
+| PGM кнопка | Добавляет в Program |
+| CUT | Preview → Program, старый Program → Preview |
+| FADE | Плавное (как CUT) |
+
+### Поведение при запуске
+
+1. Первый найденный источник автоматически идёт в **Preview**
+2. Если Program пустой — тот же источник показывается и на Program
+3. Оба монитора обновляются параллельно в реальном времени
 
 ## Структура проекта
 
 ```
 ndi_remote/
 ├── main.py                  # Точка входа
-├── app.py                   # Broadcast Panel приложение
+├── app.py                   # vMix Panel приложение
 ├── config.py                # Настройки и темы
 ├── color_utils.py           # Конвертация UYVY → RGB
 ├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
 ├── ui/
-│   ├── broadcast_panel.py   # Broadcast Panel компоненты
+│   ├── v_mix_panel.py       # vMix Panel компоненты
 │   └── widgets.py           # Виджеты
 ├── requirements.txt         # Зависимости
 └── README.md                # Документация
@@ -156,7 +166,7 @@ rgb = np.stack([r, g, b], axis=-1)
 - Формула ITU-R BT.601 для точных цветов
 - Без интерполяции (она искажает цвета)
 
-### Архитектура Broadcast Panel
+### Архитектура vMix Panel
 
 1. **Finder Thread** — фоновый поиск NDI источников
 2. **Receiver** — создаётся через `ndi.recv_create_v3(settings)`
@@ -165,40 +175,47 @@ rgb = np.stack([r, g, b], axis=-1)
 5. **Program Loop** — отдельный after() цикл для Program монитора
 6. **Preview Loop** — отдельный after() цикл для Preview монитора
 7. **Dual Monitor** — оба монитора обновляются параллельно
-8. **CUT/FADE** — переключение сцен с управлением потоками
+8. **PGM/PVS Buttons** — выбор сцены для каждого источника
+9. **CUT/FADE** — переключение сцен с управлением потоками
 
-### Переключение сцен
+### Выбор сцены (PGM/PVS)
 
 ```python
-def on_source_selected(self, name, as_preview=False):
-    # Останавливаем старые loop'ы
-    self._stop_program_loop()
-    self._stop_preview_loop()
-    
-    # Подписываемся на новый источник
-    self.preview_source = name
-    self.manager.subscribe(name)
-    
-    # Если Program пустой — показываем тот же источник
-    if not self.program_source:
+def on_source_selected(self, name, as_program=False, as_preview=False):
+    if as_program:
+        # Добавляем в Program
         self.program_source = name
         self.manager.subscribe(name)
+        self._start_program_loop(name)
+        
+        # Если Preview пустой — тоже показываем
+        if not self.preview_source:
+            self.preview_source = name
+            self._start_preview_loop(name)
     
-    # Запускаем оба loop'а
-    self._start_program_loop(name)
-    self._start_preview_loop(name)
+    elif as_preview:
+        # Добавляем в Preview
+        self.preview_source = name
+        self.manager.subscribe(name)
+        self._start_preview_loop(name)
+        
+        if not self.program_source:
+            self.program_source = name
+            self._start_program_loop(name)
+```
 
+### Переключение сцен (CUT)
+
+```python
 def on_cut(self):
     # Program = Preview
     self.program_source = self.preview_source
+    self._start_program_loop(self.program_source)
     
     # Старый Program → Preview
     if old_program:
         self.preview_source = old_program
-    
-    # Обновляем оба монитора
-    self._start_program_loop(self.program_source)
-    self._start_preview_loop(self.preview_source)
+        self._start_preview_loop(old_program)
 ```
 
 ## Использование ndi-python
