@@ -186,17 +186,18 @@ class VMixButtons(tk.Frame):
 
 
 # ============================================================
-# VMix Source List — список источников
+# VMix Source Grid — сетка источников с мини-превью
 # ============================================================
 
-class VMixSourceList(tk.Frame):
-    """Список NDI источников с кнопками PGM/PVS."""
+class VMixSourceGrid(tk.Frame):
+    """Сетка NDI источников с мини-превью в стиле vMix."""
     
     def __init__(self, parent, on_select=None, **kwargs):
         super().__init__(parent, **kwargs)
         self.on_select = on_select
         self.selected = None
         self.items = {}
+        self.sources = {}  # name -> (info, mini_frame)
         
         # Заголовок
         self.header = tk.Frame(self, bg=VMixColors.BORDER, padx=8, pady=6)
@@ -210,87 +211,137 @@ class VMixSourceList(tk.Frame):
             font=("Segoe UI", 9, "bold"),
         ).pack(side="left")
         
-        # Список
-        self.canvas = tk.Canvas(
+        # Сетка источников (горизонтальная)
+        self.grid_frame = tk.Frame(
             self,
-            bg=VMixColors.SOURCE_BG,
-            highlightthickness=0,
-            bd=0,
+            bg=VMixColors.BORDER,
+            highlightbackground=VMixColors.BORDER,
+            highlightthickness=1,
         )
-        self.scrollbar = ttk.Scrollbar(
-            self,
-            orient="vertical",
-            command=self.canvas.yview,
-        )
-        self.scrollable = tk.Frame(self.canvas, bg=VMixColors.SOURCE_BG)
+        self.grid_frame.pack(fill="x", padx=4, pady=4)
         
-        self.scrollable.bind(
-            "<Configure>",
-            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")),
-        )
-        
-        self.canvas.create_window((0, 0), window=self.scrollable, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.scrollbar.pack(side="right", fill="y")
-        
-        self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
-    
-    def _on_mousewheel(self, event):
-        self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        self.source_frames = {}  # name -> frame
     
     def add_source(self, name, info, is_program=False, is_preview=False):
-        """Добавляет источник с кнопками PGM/PVS."""
+        """Добавляет источник в сетку с мини-превью."""
         short = info.get("short_name", name.split(".")[-1])
         
-        item = tk.Frame(self.scrollable, bg=VMixColors.SOURCE_BG, bd=1, relief="solid")
-        item.pack(fill="x", padx=2, pady=2)
-        item.bind("<Enter>", lambda e: item.configure(bg=VMixColors.BG_HOVER))
-        item.bind("<Leave>", lambda e: item.configure(bg=VMixColors.SOURCE_BG))
+        # Карточка источника
+        card = tk.Frame(
+            self.grid_frame,
+            bg=VMixColors.SOURCE_BG,
+            bd=2,
+            relief="solid",
+            highlightbackground=VMixColors.IDLE,
+            highlightthickness=1,
+        )
+        card.pack(side="left", padx=4, pady=2)
         
-        if is_program:
-            item.configure(bg=VMixColors.PROGRAM_DIM)
+        # Мини-превью (canvas для видео)
+        mini_canvas = tk.Canvas(
+            card,
+            width=160,
+            height=90,
+            bg=VMixColors.MONITOR_BG,
+            highlightthickness=0,
+        )
+        mini_canvas.pack(fill="x", padx=2, pady=2)
+        
+        # Надпись "Нет сигнала"
+        mini_canvas.create_text(
+            80, 45,
+            text="Нет сигнала",
+            fill=VMixColors.TEXT_DIM,
+            font=("Segoe UI", 8),
+        )
         
         # Название
-        tk.Label(
-            item,
-            text=f"{short}",
+        name_label = tk.Label(
+            card,
+            text=short,
             bg=VMixColors.SOURCE_BG,
             fg=VMixColors.TEXT,
-            font=("Segoe UI", 9, "bold" if is_program else "normal"),
-            padx=6,
-            pady=4,
-        ).pack(side="left", fill="x", expand=True)
+            font=("Segoe UI", 8),
+            padx=4,
+            pady=2,
+        )
+        name_label.pack(fill="x")
         
-        # Кнопки PGM и PVS
+        # Кнопки PGM/PVS
+        btn_frame = tk.Frame(card, bg=VMixColors.SOURCE_BG)
+        btn_frame.pack(fill="x", padx=2, pady=2)
+        
         pgm_color = VMixColors.PROGRAM if is_program else "#3a3a3a"
         pvs_color = VMixColors.PREVIEW if is_preview else "#3a3a3a"
         
         pgm_btn = tk.Button(
-            item, text="PGM", bg=pgm_color, fg=VMixColors.TEXT,
+            btn_frame, text="PGM", bg=pgm_color, fg=VMixColors.TEXT,
             font=("Segoe UI", 7, "bold"), bd=0, relief="flat",
-            padx=6, pady=3, cursor="hand2",
+            padx=4, pady=1, cursor="hand2",
             command=lambda n=name: self.on_pgm(n),
         )
-        pgm_btn.pack(side="right", padx=2)
+        pgm_btn.pack(side="left", padx=1)
         pgm_btn.bind("<Button-1>", lambda e, n=name: self.on_pgm(n))
         
         pvs_btn = tk.Button(
-            item, text="PVS", bg=pvs_color, fg=VMixColors.TEXT,
+            btn_frame, text="PVS", bg=pvs_color, fg=VMixColors.TEXT,
             font=("Segoe UI", 7, "bold"), bd=0, relief="flat",
-            padx=6, pady=3, cursor="hand2",
+            padx=4, pady=1, cursor="hand2",
             command=lambda n=name: self.on_pvs(n),
         )
-        pvs_btn.pack(side="right", padx=4)
+        pvs_btn.pack(side="right", padx=1)
         pvs_btn.bind("<Button-1>", lambda e, n=name: self.on_pvs(n))
         
-        self.items[name] = item
+        # Сохраняем ссылки
+        card.configure(
+            highlightbackground=VMixColors.PROGRAM if is_program else VMixColors.IDLE,
+            highlightbackground=VMixColors.PREVIEW if is_preview else VMixColors.IDLE,
+        )
+        
+        self.source_frames[name] = {
+            "card": card,
+            "canvas": mini_canvas,
+            "name_label": name_label,
+        }
+        self.sources[name] = (info, mini_canvas)
+        
+        # Кликабельная карточка
+        card.bind("<Button-1>", lambda e, n=name: self.on_source_selected(n))
+    
+    def update_preview(self, name, img):
+        """Обновляет мини-превью источника."""
+        if name not in self.source_frames:
+            return
+        
+        frame_data = self.source_frames[name]
+        mini_canvas = frame_data["canvas"]
+        
+        try:
+            from PIL import Image
+            # Масштабируем до 160x90
+            ratio = min(160 / img.width, 90 / img.height)
+            new_size = (int(img.width * ratio), int(img.height * ratio))
+            resized = img.resize(new_size, Image.LANCZOS)
+            
+            import base64
+            import io
+            buf = io.BytesIO()
+            resized.save(buf, format='PNG')
+            png_data = buf.getvalue()
+            b64_data = base64.b64encode(png_data).decode('ascii')
+            photo = tk.PhotoImage(data=b64_data)
+            
+            mini_canvas.delete("all")
+            mini_canvas.create_image(80, 45, image=photo, anchor="center")
+            mini_canvas.photo = photo  # Keep reference
+        except Exception:
+            pass
     
     def remove_source(self, name):
-        if name in self.items:
-            self.items[name].destroy()
-            del self.items[name]
+        if name in self.source_frames:
+            self.source_frames[name]["card"].destroy()
+            del self.source_frames[name]
+            del self.sources[name]
     
     def on_source_selected(self, name):
         if self.on_select:
@@ -305,32 +356,30 @@ class VMixSourceList(tk.Frame):
             self.on_select(name, as_preview=True)
     
     def update_sources(self, sources, program_source=None, preview_source=None):
+        """Обновляет сетку источников."""
         current = set(sources.keys())
-        existing = set(self.items.keys())
+        existing = set(self.source_frames.keys())
         
+        # Удаляем исчезнувшие
         for name in existing - current:
             self.remove_source(name)
         
+        # Добавляем новые
         for name, info in sources.items():
-            is_pgm = (name == program_source)
-            is_pvs = (name == preview_source)
-            if name not in self.items:
+            if name not in self.source_frames:
+                is_pgm = (name == program_source)
+                is_pvs = (name == preview_source)
                 self.add_source(name, info, is_program=is_pgm, is_preview=is_pvs)
-            else:
-                # Обновляем выделение
-                if is_pgm:
-                    self.items[name].configure(bg=VMixColors.PROGRAM_DIM)
-                elif is_pvs:
-                    self.items[name].configure(bg=VMixColors.PREVIEW_DIM)
-                else:
-                    self.items[name].configure(bg=VMixColors.SOURCE_BG)
+        
+        self.sources = dict(sources)
     
     def set_program_highlight(self, name):
-        for n, widget in self.items.items():
+        for n, frame_data in self.source_frames.items():
+            card = frame_data["card"]
             if n == name:
-                widget.configure(bg=VMixColors.PROGRAM_DIM)
+                card.configure(highlightbackground=VMixColors.PROGRAM)
             else:
-                widget.configure(bg=VMixColors.SOURCE_BG)
+                card.configure(highlightbackground=VMixColors.IDLE)
 
 
 # ============================================================

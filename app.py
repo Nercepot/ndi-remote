@@ -9,7 +9,7 @@ from ndi_manager import DemoNDIManager, RealNDIManager
 from ui.v_mix_panel import (
     VMixMonitor,
     VMixButtons,
-    VMixSourceList,
+    VMixSourceGrid,
     VMixToolbar,
     VMixStatusBar,
     VMixColors,
@@ -77,8 +77,8 @@ class NDIRemoteApp:
         )
         self.buttons.pack(fill="x", padx=4, pady=4)
         
-        self.source_list = VMixSourceList(self.root, on_select=self._on_source_selected)
-        self.source_list.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+        self.source_grid = VMixSourceGrid(self.root, on_select=self._on_source_selected)
+        self.source_grid.pack(fill="x", padx=4, pady=(4, 0))
         
         self.status_bar = VMixStatusBar(self.root)
         self.status_bar.pack(fill="x")
@@ -152,9 +152,9 @@ class NDIRemoteApp:
             
             self.status_bar.set_status(f"PVS → {name.split('.')[-1]} (нажмите CUT)")
         
-        self.source_list.set_program_highlight(self.program_source)
+        self.source_grid.set_program_highlight(self.program_source)
         sources = self.manager.get_sources()
-        self.source_list.update_sources(
+        self.source_grid.update_sources(
             sources,
             program_source=self.program_source,
             preview_source=self.preview_source,
@@ -273,11 +273,23 @@ class NDIRemoteApp:
 
     def _ui_update_loop(self):
         sources = self.manager.get_sources()
-        self.source_list.update_sources(
+        self.source_grid.update_sources(
             sources,
             program_source=self.program_source,
             preview_source=self.preview_source,
         )
+        
+        # Обновляем мини-превью для обоих активных источников
+        if self.program_source:
+            frame = self.manager.get_frame(self.program_source)
+            if frame:
+                self.source_grid.update_preview(self.program_source, frame)
+        
+        if self.preview_source and self.preview_source != self.program_source:
+            frame = self.manager.get_frame(self.preview_source)
+            if frame:
+                self.source_grid.update_preview(self.preview_source, frame)
+        
         count = len(sources)
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
         pgm = self.program_source.split(".")[-1] if self.program_source else "—"
