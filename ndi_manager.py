@@ -344,10 +344,12 @@ class NDIRecvThread(threading.Thread):
 
     def run(self):
         """Фоновый поток приёма NDI кадров."""
+        print(f"NDIRecvThread[{self.source_name}] started")
         try:
             from PIL import Image
             import numpy as np
-        except ImportError:
+        except ImportError as e:
+            print(f"NDIRecvThread[{self.source_name}] import error: {e}")
             self.running = False
             return
 
@@ -366,37 +368,38 @@ class NDIRecvThread(threading.Thread):
                     time.sleep(0.1)
                     continue
 
-                # Проверяем тип кадра
+                # Считаем кадры
+                if not hasattr(self, '_count'):
+                    self._count = 0
+                self._count += 1
+
+                # Обработка видео кадра
                 if video_frame is not None and frame_type == ndi.FRAME_TYPE_VIDEO:
                     try:
-                        # VideoFrameV2Wrapper свойства (pybind11)
                         width = int(video_frame.xres)
                         height = int(video_frame.yres)
                         fourcc = video_frame.FourCC
-                        
-                        # Конвертируем numpy array в PIL Image
                         data = np.asarray(video_frame.data)
-                        
-                        # Поддержка разных FourCC форматов
+
                         if fourcc == ndi.FOURCC_VIDEO_TYPE_BGRA:
-                            img = Image.fromarray(data, "RGBA")
+                            img = Image.fromarray(np.asarray(data), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBA:
-                            img = Image.fromarray(data, "RGBA")
+                            img = Image.fromarray(np.asarray(data), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY:
-                            # UYVY → RGB конвертация через OpenCV или PIL
-                            # UYVY to RGB conversion manually
-                            uyvy = data.astype(np.uint16).view()
-                            # Простая конвертация: UYVY → RGB
-                            img = Image.fromarray(data, "UYVY")
-                            img = img.convert("RGB")
+                            # UYVY: каждый пиксель = [U_or_V, Y]
+                            y = data[:, :, 1].astype(np.float64)
+                            c = data[:, :, 0].astype(np.float64)
+                            r = np.clip(y + 1.402 * (c - 128), 0, 255).astype(np.uint8)
+                            g = np.clip(y - 0.714 * (c - 128), 0, 255).astype(np.uint8)
+                            b = np.clip(y + 1.772 * (c - 128), 0, 255).astype(np.uint8)
+                            rgb = np.stack([r, g, b], axis=-1)
+                            img = Image.fromarray(rgb, "RGB")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBX:
-                            img = Image.fromarray(data, "RGBA")
+                            img = Image.fromarray(np.asarray(data), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_BGRX:
-                            img = Image.fromarray(data, "BGRX")
-                            img = img.convert("RGB")
+                            img = Image.fromarray(np.asarray(data), "RGBA")
                         else:
-                            # По умолчанию пробуем RGB
-                            img = Image.fromarray(data)
+                            img = Image.fromarray(np.asarray(data))
 
                         try:
                             self.frame_queue.put(img, block=False)
@@ -404,16 +407,20 @@ class NDIRecvThread(threading.Thread):
                             pass
 
                     except Exception as e2:
-                        pass
+                        if self._count % 30 == 0:
+                            print(f"NDIRecvThread[{self.source_name}] Frame error: {e2}")
 
-                # Освобождаем видео кадр (если есть)
+                # Освобождаем видео кадр
                 if video_frame is not None:
                     try:
                         ndi.recv_free_video_v2(self.recv, video_frame)
                     except Exception:
                         pass
 
-            except Exception:
+            except Exception as e:
+                print(f"NDIRecvThread[{self.source_name}] error: {e}")
                 if not self.running:
                     break
                 time.sleep(0.05)
+
+        print(f"NDIRecvThread[{self.source_name}] stopped")

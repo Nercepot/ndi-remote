@@ -101,7 +101,7 @@ class NDIRemoteApp:
         """Запускает LIVE режим с NDI."""
         try:
             self.manager.initialize()
-            self._start_finder()
+            # initialize() уже вызывает _start_finder() — НЕ вызываем повторно
             
             # Ждём пока finder найдёт источники и receiver начнёт захват
             import time
@@ -112,9 +112,19 @@ class NDIRemoteApp:
             if sources:
                 # Пробуем подписаться и захватить кадр
                 test_name = list(self.manager.sources.keys())[0]
-                self.manager.subscribe(test_name)
+                print(f"LIVE: подписка на {test_name}...")
+                
+                recv = self.manager.subscribe(test_name)
+                print(f"LIVE: subscribe вернул={recv}")
+                
                 time.sleep(3)
+                
+                # Проверка очереди
+                q = self.manager._frame_queues.get(test_name)
+                print(f"LIVE: очередь={q}, threads={len(self.manager._recv_threads)}")
+                
                 frame = self.manager.get_frame(test_name)
+                print(f"LIVE: кадр={frame is not None}")
                 
                 if frame:
                     print("LIVE: ✓ Захват кадров работает")
@@ -128,6 +138,8 @@ class NDIRemoteApp:
                 
         except Exception as e:
             print(f"LIVE ERROR: {e}")
+            import traceback
+            traceback.print_exc()
             self.status_bar.set_status(f"Ошибка NDI: {e}. DEMO режим")
             self.manager = DemoNDIManager()
             self.status_bar.set_status("DEMO режим — запущен")
