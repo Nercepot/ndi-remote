@@ -16,7 +16,7 @@ import json
 import socket
 
 
-def send_to_ndi_remote(action: str, data: dict = None):
+def send_to_ndi_remote(action: str, button_id: str = "", data: dict = None):
     """Отправляет действие на NDI Remote приложение через TCP."""
     host = "127.0.0.1"
     port = 18672
@@ -28,10 +28,11 @@ def send_to_ndi_remote(action: str, data: dict = None):
             message = json.dumps({
                 "type": "streamdeck_event",
                 "action": action,
+                "button_id": button_id,
                 "data": data or {},
             }).encode('utf-8')
             s.sendall(message)
-            print(f"OK: {action}")
+            print(f"OK: {action} (button {button_id})")
     except Exception as e:
         print(f"Error connecting to NDI Remote: {e}")
 
@@ -47,6 +48,20 @@ def handle_streamdeck_event(event_type: str, data: dict):
     action_uuid = data.get("action", {}).get("UUID", "") or data.get("actionUUID", "")
     context = data.get("context", "")
     instance = data.get("instance", 0)
+    button_id = data.get("userPayload", {}).get("button_id", "") or data.get("buttonId", "")
+    
+    # Извлекаем button_id из UUID или контекста
+    if not button_id:
+        # Пытаемся извлечь из UUID
+        if "action.cut" in action_uuid:
+            button_id = "4"  # CUT button
+        elif "action.fade" in action_uuid:
+            button_id = "9"  # FADE button
+        elif "action.pgm" in action_uuid:
+            # Пытаемся определить по instance или context
+            pass
+        elif "action.pvs" in action_uuid:
+            pass
     
     # Маппинг UUID -> action name
     action_map = {
@@ -61,14 +76,14 @@ def handle_streamdeck_event(event_type: str, data: dict):
     action_name = action_map.get(action_uuid, "unknown")
     
     if event_type in ("didPress", "didRelease", "touchEvent"):
-        send_to_ndi_remote(action_name, {
+        send_to_ndi_remote(action_name, button_id, {
             "event": event_type,
             "instance": instance,
             "context": context,
         })
     elif event_type == "valueDelayedChanged":
         value = data.get("newValue", data.get("value", 0))
-        send_to_ndi_remote(f"knob_{action_name}", {
+        send_to_ndi_remote(f"knob_{action_name}", button_id, {
             "value": value,
             "instance": instance,
         })

@@ -6,6 +6,8 @@
 import tkinter as tk
 import socket
 import threading
+import json
+import os
 from config import Theme, get_mode, check_dependencies
 from ndi_manager import DemoNDIManager, RealNDIManager, ACCELERATOR
 from fifine_controller import get_fifine_controller
@@ -50,6 +52,9 @@ class NDIRemoteApp:
         
         # TCP server для Stream Deck плагина
         self._start_tcp_server()
+        
+        # Загружаем конфигурацию Fifine D6
+        self.d6_config = self._load_d6_config()
         
         if mode == "LIVE":
             self.root.after(1000, self._start_real)
@@ -113,6 +118,35 @@ class NDIRemoteApp:
         self.status_bar.set_fifine_status(info)
         
         print(f"FIFINE D6: Registered {len(self.fifine.button_map)} button(s)")
+
+    def _load_d6_config(self):
+        """Загружает конфигурацию кнопок Fifine D6 из JSON."""
+        config_file = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "config_d6.json"
+        )
+        try:
+            with open(config_file, 'r', encoding='utf-8') as f:
+                config = json.load(f)
+            print(f"FIFINE D6: Loaded config with {len(config['buttons'])} buttons")
+            return config
+        except Exception as e:
+            print(f"FIFINE D6: Config load error ({e}), using defaults")
+            return None
+    
+    def _get_sources_for_action(self, action: str, source_index: int = 0):
+        """
+        Получает источник для действия PGM/PVS.
+        
+        Args:
+            action: 'pgm' или 'pvs'
+            source_index: индекс источника в списке (0, 1, 2, 3)
+        """
+        sources = self.manager.get_sources()
+        if sources and source_index < len(sources):
+            return sources[source_index].source_name
+        elif sources:
+            return sources[0].source_name
+        return None
 
     def _start_tcp_server(self):
         """Запускает TCP сервер для Stream Deck плагина."""
@@ -183,34 +217,51 @@ class NDIRemoteApp:
             client_socket.close()
 
     def _process_streamdeck_action(self, action: str, data: dict):
-        """Обрабатывает действие от Stream Deck."""
-        if action == "cut":
+        """Обрабатывает действие от Stream Deck с учётом конфигурации."""
+        button_id = data.get("button_id", "")
+        instance = data.get("instance", 0)
+        
+        # Получаем конфигурацию кнопки
+        btn_config = None
+        if self.d6_config and button_id:
+            # Ищем кнопку по ID в конфигурации
+            for key, btn in self.d6_config["buttons"].items():
+                if str(btn.get("id", "")) == str(button_id):
+                    btn_config = btn
+                    break
+        
+        # Если конфигурация не найдена, используем action напрямую
+        if not btn_config:
+            btn_config = {"action": action, "label": action.upper()}
+        
+        actual_action = btn_config.get("action", action)
+        source_index = btn_config.get("source_index", 0)
+        label = btn_config.get("label", action)
+        
+        if actual_action == "cut":
             self.root.after(0, self._on_cut)
-            self.status_bar.set_status(f"StreamDeck: CUT")
-        elif action == "fade":
+            self.status_bar.set_status(f"StreamDeck: {label} — CUT")
+        elif actual_action == "fade":
             self.root.after(0, self._on_fade)
-            self.status_bar.set_status(f"StreamDeck: FADE")
-        elif action == "pgm":
-            sources = self.manager.get_sources()
-            if sources:
-                first = sources[0].source_name
-                self.root.after(0, lambda: self._on_source_selected(first, as_program=True))
-                self.status_bar.set_status(f"StreamDeck: PGM → {first.split('.')[-1]}")
-        elif action == "pvs":
-            sources = self.manager.get_sources()
-            if sources:
-                for src in sources:
-                    if src.source_name != self.program_source:
-                        self.root.after(0, lambda s=src.source_name: self._on_source_selected(s, as_preview=True))
-                        self.status_bar.set_status(f"StreamDeck: PVS → {src.source_name.split('.')[-1]}")
-                        break
-        elif action == "source_prev":
+            self.status_bar.set_status(f"StreamDeck: {label} — FADE")
+        elif actual_action == "pgm":
+            source_name = self._get_sources_for_action("pgm", source_index)
+            if source_name:
+                self.root.after(0, lambda s=source_name: self._on_source_selected(s, as_program=True))
+                self.status_bar.set_status(f"StreamDeck: {label} → PGM ({source_name.split('.')[-1]})")
+        elif actual_action == "pvs":
+            source_name = self._get_sources_for_action("pvs", source_index)
+            if source_name:
+                self.root.after(0, lambda s=source_name: self._on_source_selected(s, as_preview=True))
+                self.status_bar.set_status(f"StreamDeck: {label} → PVS ({source_name.split('.')[-1]})")
+        elif actual_action == "source_prev":
             self.root.after(0, lambda: self._cycle_source(-1))
-        elif action == "source_next":
+            self.status_bar.set_status(f"StreamDeck: {label} — Prev")
+        elif actual_action == "source_next":
             self.root.after(0, lambda: self._cycle_source(1))
-        elif action.startswith("knob_"):
-            value = data.get("value", 0)
-            self.status_bar.set_status(f"StreamDeck: Knob {action} = {value}")
+            self.status_bar.set_status(f"StreamDeck: {label} — Next")
+        elif actual_action.startswith("custom_"):
+            self.status_bar.set_status(f"StreamDeck: {label} — Custom ({actual_action})")
 
     def _setup_ui(self):
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
