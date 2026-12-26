@@ -99,6 +99,11 @@ class NDIRemoteApp:
         
         # Запускаем сервер метрик
         self.metrics_server = start_metrics_server()
+
+        # HTTP-интеграция с плагином FIFINE D6 (SDK v2)
+        import metrics as metrics_mod
+        metrics_mod.set_action_handler(self._plugin_action)
+        metrics_mod.set_state_provider(self._plugin_state)
         
         # Устанавливаем GPU метрики
         set_gpu_metrics(ACCELERATOR)
@@ -182,6 +187,74 @@ class NDIRemoteApp:
         except Exception as e:
             print(f"FIFINE D6: Config load error ({e}), using defaults")
             return None
+
+    # --- HTTP-интеграция с плагином FIFINE D6 (вызывается из HTTP-потока) ---
+
+    def _plugin_action(self, action: str, payload: dict):
+        """Обработчик действий кнопок плагина. Выполняется в UI-потоке через after()."""
+        self.root.after(0, lambda: self._plugin_action_ui(action, payload))
+        return True
+
+    def _plugin_action_ui(self, action: str, payload: dict):
+        """Действия плагина в контексте UI-потока."""
+        try:
+            if action == "cut":
+                self._on_cut()
+            elif action == "fade":
+                self._on_fade()
+            elif action == "pgm":
+                name = payload.get("source")
+                if not name:
+                    sources = self.manager.get_sources()
+                    names = self._source_names()
+                    name = names[0] if names else None
+                if name:
+                    self._on_source_selected(name, as_program=True)
+                    self.status_bar.set_status(f"Plugin PGM: {name.split('.')[-1]}")
+            elif action == "pvs":
+                name = payload.get("source")
+                if not name:
+                    names = self._source_names()
+                    name = next((n for n in names if n != self.program_source), None)
+                if name:
+                    self._on_source_selected(name, as_preview=True)
+                    self.status_bar.set_status(f"Plugin PVS: {name.split('.')[-1]}")
+            elif action == "prev":
+                self._cycle_source(-1)
+            elif action == "next":
+                self._cycle_source(1)
+            elif action == "volume":
+                value = payload.get("value", 0)
+                self.status_bar.set_status(f"Plugin Volume: {value}")
+            else:
+                sys.stderr.write(f"APP: unknown plugin action: {action}\n")
+                return False
+            return True
+        except Exception as e:
+            sys.stderr.write(f"APP: plugin action error ({action}): {e}\n")
+            return False
+
+    def _plugin_state(self, op: str, payload=None):
+        """Провайдер состояния для HTTP (вызывается из HTTP-потока)."""
+        if op == "get_sources":
+            names = self._source_names()
+            return {
+                "sources": names,
+                "program": self.program_source,
+                "preview": self.preview_source,
+            }
+        if op == "get_config":
+            return self.d6_config or {}
+        return {}
+
+    def _source_names(self):
+        """Имена NDI-источников (поток-безопасно не гарантируется — только из HTTP)."""
+        sources = self.manager.get_sources()
+        if isinstance(sources, dict):
+            return list(sources.keys())
+        if isinstance(sources, list):
+            return [s.source_name if hasattr(s, "source_name") else str(s) for s in sources]
+        return []
     
     def _get_sources_for_action(self, action: str, source_index: int = 0):
         """

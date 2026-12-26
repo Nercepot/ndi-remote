@@ -1,67 +1,76 @@
-# NDI Remote — Stream Deck Plugin
+# NDI Remote — плагин FIFINE D6 (HotSpot StreamDock)
 
-Плагин для HotSpot StreamDeck (Fifine D6) управления NDI Broadcast Panel.
+Плагин для управления NDI Remote с кнопок FIFINE D6 через приложение
+**fifine Control Deck** (HotSpot StreamDock, формат плагинов Elgato Stream
+Deck SDK v2).
+
+## Как это работает
+
+```
+FIFINE D6 → fifine Control Deck (плагин SDK v2, HTML/JS)
+                    │ WebSocket (внутренний)
+                    ▼
+             plugin.js → HTTP POST http://127.0.0.1:18680/action
+                    ▼
+             NDI Remote App (сервер метрик, порт 18680)
+```
+
+Приложение NDI Remote предоставляет:
+
+| Эндпоинт | Метод | Назначение |
+|---|---|---|
+| `/health` | GET | Проверка доступности |
+| `/sources` | GET | Список NDI-источников, текущие PGM/PVS |
+| `/config` | GET | Конфигурация кнопок |
+| `/action` | POST | Действие кнопки: `{"action": "cut", "source": "..."}` |
+
+Действия: `cut`, `fade`, `pgm`, `pvs`, `prev`, `next`, `volume`.
 
 ## Установка
 
-1. Скопируйте плагин в папку StreamDeck:
+1. Скопируйте папку плагина:
+   ```
+   D:\python\ndi_remote\plugins\com.ndi.remote.sdPlugin
+     → %APPDATA%\HotSpot\StreamDock\plugins\com.ndi.remote.sdPlugin
+   ```
+
+2. Перезапустите **fifine Control Deck** (плагин сканируется при старте).
+
+3. В приложении откройте категорию **NDI Remote** и перетащите нужное
+   действие на кнопку D6:
+   - **CUT** — мгновенный переход
+   - **FADE** — плавный переход
+   - **PGM** — источник в Program (в настройках кнопки выберите источник)
+   - **PVS** — источник в Preview
+   - **Источник назад / вперёд** — переключение источников
+
+4. Для кнопок PGM/PVS откройте настройки кнопки (шестерёнка) — там
+   доступен выпадающий список NDI-источников (данные из `/sources`).
+
+## Требования
+
+- Запущенное приложение NDI Remote (`main.py`) — сервер метрик на 18680
+- fifine Control Deck v3.10+ (SDK v2)
+
+## Структура плагина
+
 ```
-D:\python\ndi_remote\plugins\com.ndi.remote.sdPlugin
-  → C:\Users\admin\AppData\Roaming\HotSpot\StreamDock\plugins\com.ndi.remote.sdPlugin
-```
-
-2. Откройте HotSpot StreamDock:
-   - Перейдите в "Store" или "Plugins"
-   - Найдите "NDI Remote" в категории "NDI"
-   - Нажмите "Install"
-
-3. Добавьте кнопки на панель:
-   - CUT — Мгновенное переключение
-   - FADE — Плавное переключение
-   - PGM — Добавить источник в Program
-   - PVS — Добавить источник в Preview
-   - PREV/NEXT — Переключение источников (Knob)
-
-## Использование
-
-### Кнопки (Keypad)
-- **CUT** — Мгновенное переключение Preview → Program
-- **FADE** — Плавное переключение (как CUT)
-- **PGM** — Добавляет первый источник в Program
-- **PVS** — Добавляет неактивный источник в Preview
-
-### Колёсико (Knob)
-- **PREV** — Переключение на предыдущий источник
-- **NEXT** — Переключение на следующий источник
-
-## Техническая информация
-
-### Протокол
-- TCP server на порту **18672** (localhost)
-- Плагин отправляет JSON сообщения:
-```json
-{
-  "type": "streamdeck_event",
-  "action": "cut",
-  "data": {
-    "event": "didPress",
-    "instance": 0,
-    "context": "..."
-  }
-}
+com.ndi.remote.sdPlugin/
+  manifest.json    — описание действий (SDKVersion 2, CodePath: index.html)
+  index.html       — страница плагина (хост внедряет connectElgatoStreamDeckSocket)
+  plugin.js        — WebSocket-протокол + HTTP-действия
+  index_pi.html    — Property Inspector (выбор источника)
+  index_pi.js      — логика PI (хост вызывает connectSocket)
+  static/images/   — иконки действий
 ```
 
-### Архитектура
-```
-Fifine D6 → HotSpot StreamDock → Plugin (NDIRemoteController.exe)
-                                        ↓ TCP
-                                  NDI Remote App (port 18672)
-```
+## Отладка
 
-## Зависимости
-- Python 3.14+
-- NDI Remote App (запущен)
-- HotSpot StreamDock (запущен)
+- `GET http://127.0.0.1:18680/health` — приложение живо?
+- `GET http://127.0.0.1:18680/sources` — видны ли источники?
+- `POST /action {"action":"cut"}` — должно вернуть `{"status":"ok"}`
+- Логи приложения: `app_fix_err.log`, строки `APP: plugin action ...`
 
 ## Лицензия
+
 MIT

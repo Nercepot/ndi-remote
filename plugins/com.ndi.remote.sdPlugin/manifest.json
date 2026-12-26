@@ -1,0 +1,114 @@
+{
+  "Actions": [
+    {
+      "Icon": "static/images/action0",
+      "Name": "CUT",
+      "UUID": "com.ndi.remote.cut",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "Tooltip": "Мгновенный переход CUT",
+      "States": [
+        {
+          "Image": "static/images/action0",
+          "TitleAlignment": "middle",
+          "FontSize": "14"
+        }
+      ]
+    },
+    {
+      "Icon": "static/images/action1",
+      "Name": "FADE",
+      "UUID": "com.ndi.remote.fade",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "Tooltip": "Переход с плавным затемнением",
+      "States": [
+        {
+          "Image": "static/images/action1",
+          "TitleAlignment": "middle",
+          "FontSize": "14"
+        }
+      ]
+    },
+    {
+      "Icon": "static/images/action2",
+      "Name": "PGM",
+      "UUID": "com.ndi.remote.pgm",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "Tooltip": "Выбрать источник в Program",
+      "States": [
+        {
+          "Image": "static/images/action2",
+          "TitleAlignment": "middle",
+          "FontSize": "14"
+        }
+      ]
+    },
+    {
+      "Icon": "static/images/action3",
+      "Name": "PVS",
+      "UUID": "com.ndi.remote.pvs",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "Tooltip": "Выбрать источник в Preview",
+      "States": [
+        {
+          "Image": "static/images/action3",
+          "TitleAlignment": "middle",
+          "FontSize": "14"
+        }
+      ]
+    },
+    {
+      "Icon": "static/images/action4",
+      "Name": "Источник назад",
+      "UUID": "com.ndi.remote.prev",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "Tooltip": "Предыдущий источник",
+      "States": [
+        {
+          "Image": "static/images/action4",
+          "TitleAlignment": "middle",
+          "FontSize": "14"
+        }
+      ]
+    },
+    {
+      "Icon": "static/images/action5",
+      "Name": "Источник вперёд",
+      "UUID": "com.ndi.remote.next",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "Tooltip": "Следующий источник",
+      "States": [
+        {
+          "Image": "static/images/action5",
+          "TitleAlignment": "middle",
+          "FontSize": "14"
+        }
+      ]
+    }
+  ],
+  "SDKVersion": 2,
+  "Author": "Nercepot",
+  "Name": "NDI Remote",
+  "Icon": "static/images/icon144",
+  "Category": "NDI Remote",
+  "CategoryIcon": "static/images/icon28",
+  "Description": "Управление NDI Remote через FIFINE D6",
+  "CodePath": "index.html",
+  "PropertyInspectorPath": "index_pi.html",
+  "Version": "2.0",
+  "URL": "https://github.com/Nercepot/ndi-remote",
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "5.0"
+  }
+}

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>NDI Remote — настройки</title>
+    <style>
+        body { background: #0F172A; color: #E2E8F0; font-family: Segoe UI, sans-serif; font-size: 12px; margin: 0; padding: 12px; }
+        h3 { margin: 0 0 10px 0; font-size: 13px; color: #3B82F6; }
+        label { display: block; margin: 8px 0 4px 0; color: #94A3B8; }
+        select { width: 100%; padding: 6px; background: #1E293B; color: #E2E8F0; border: 1px solid #334155; border-radius: 4px; }
+        .status { margin-top: 12px; padding: 8px; background: #1E293B; border-radius: 4px; color: #94A3B8; }
+        .ok { color: #22C55E; }
+        .err { color: #EF4444; }
+        button { margin-top: 10px; padding: 6px 12px; background: #3B82F6; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h3>NDI Remote</h3>
+    <div id="pgmBlock" style="display:none;">
+        <label>Источник для Program (PGM):</label>
+        <select id="pgmSource"></select>
+    </div>
+    <div id="pvsBlock" style="display:none;">
+        <label>Источник для Preview (PVS):</label>
+        <select id="pvsSource"></select>
+    </div>
+    <div class="status" id="status">Проверка подключения к NDI Remote...</div>
+    <button onclick="refreshSources()">Обновить список</button>
+    <script src="index_pi.js"></script>
+</body>
+</html>

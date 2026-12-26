@@ -217,6 +217,24 @@ class MetricsCollector:
 # Глобальный коллектор
 _metrics = MetricsCollector()
 
+# --- Интеграция с FIFINE D6 (плагин StreamDock SDK v2) ---
+# _action_handler(payload) — вызывается из HTTP-потока при POST /action
+# _state_provider(op, payload) — доступ приложения к состоянию (источники, конфиг)
+_action_handler = None
+_state_provider = None
+
+
+def set_action_handler(fn):
+    """Регистрирует обработчик действий от плагина FIFINE D6."""
+    global _action_handler
+    _action_handler = fn
+
+
+def set_state_provider(fn):
+    """Регистрирует провайдер состояния приложения."""
+    global _state_provider
+    _state_provider = fn
+
 
 def get_metrics():
     """Возвращает глобальный коллектор метрик."""
@@ -230,8 +248,20 @@ def set_metrics_source(source):
 
 
 class MetricsHandler(BaseHTTPRequestHandler):
-    """HTTP handler для метрик."""
-    
+    """HTTP handler для метрик и интеграции с FIFINE D6."""
+
+    def _cors(self):
+        """CORS: плагин работает в CEF-контексте приложения Fifine."""
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def do_OPTIONS(self):
+        """Preflight-запросы от плагина."""
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
     def do_GET(self):
         """Обработчик GET запросов."""
         if self.path == "/health":
@@ -249,7 +279,49 @@ class MetricsHandler(BaseHTTPRequestHandler):
         elif self.path.startswith("/log?lines="):
             lines = int(self.path.split("=")[1])
             self._send_log(lines)
-        
+
+        elif self.path == "/sources":
+            # NDI-источники для Property Inspector плагина
+            data = {"sources": [], "program": None, "preview": None}
+            if _state_provider:
+                try:
+                    data = _state_provider("get_sources") or data
+                except Exception as e:
+                    data = {"error": str(e)}
+            self._send_json(data)
+
+        elif self.path == "/config":
+            # Конфигурация кнопок плагина
+            data = {}
+            if _state_provider:
+                try:
+                    data = _state_provider("get_config") or {}
+                except Exception as e:
+                    data = {"error": str(e)}
+            self._send_json(data)
+
+        else:
+            self._send_error(404, "Not found")
+
+    def do_POST(self):
+        """POST /action — действия кнопок FIFINE D6."""
+        if self.path == "/action":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+                payload = json.loads(raw)
+            except Exception as e:
+                self._send_json({"status": "error", "error": f"bad json: {e}"})
+                return
+            action = payload.get("action")
+            if not _action_handler:
+                self._send_json({"status": "error", "error": "no action handler"})
+                return
+            try:
+                ok = _action_handler(action, payload)
+                self._send_json({"status": "ok", "action": action, "result": bool(ok)})
+            except Exception as e:
+                self._send_json({"status": "error", "action": action, "error": str(e)})
         else:
             self._send_error(404, "Not found")
     
@@ -257,6 +329,7 @@ class MetricsHandler(BaseHTTPRequestHandler):
         """Отправляет JSON ответ."""
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
+        self._cors()
         self.end_headers()
         self.wfile.write(json.dumps(data, indent=2, ensure_ascii=False).encode())
     
