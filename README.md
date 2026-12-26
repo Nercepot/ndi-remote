@@ -50,15 +50,34 @@ cd D:\python\ndi_remote
 
 ### 3. Установка GPU ускорителей (опционально)
 
+**Обязательные библиотеки:**
 ```bash
-# NVIDIA GPU (рекомендуется для NVIDIA)
+pip install numpy Pillow
+```
+
+**GPU ускорители:**
+```bash
+# Установка ВСЕХ ускорителей (рекомендуется)
+pip install pycuda pyopencl
+
+# Или по отдельности:
+
+# NVIDIA GPU — pycuda (требует CUDA Toolkit)
 pip install pycuda
 
-# AMD/Intel GPU
+# AMD/Intel/NVIDIA GPU — pyopencl (универсальный)
 pip install pyopencl
+```
 
-# Или оба для максимальной совместимости
-pip install pycuda pyopencl
+**Проверка установки:**
+```bash
+# Тест видеоускорителя
+python test_accelerator.py
+
+# Ожидаемый вывод:
+# GPU: NVIDIA GeForce RTX 3070 Ti
+# OpenCL: Yes
+# Accelerator: OpenCL или CPU
 ```
 
 ### 4. Запуск
@@ -122,67 +141,121 @@ cd D:\python\ndi_remote
 2. Если Program пустой — тот же источник показывается и на Program
 3. Оба монитора обновляются параллельно в реальном времени
 
-## FIFINE D6 Stream Deck Integration
+# FIFINE D6 Control — Инструкция
 
-Управление панелью через кнопки и энкодеры Fifine D6 (HotSpot StreamDeck).
+## Проблема
 
-### Возможности
+**HotSpot StreamDock (FIFINE) НЕ поддерживает сторонние плагины!**
 
-- 🎛️ **6 кнопок** — CUT, FADE, PGM, PVS, PREV, NEXT
-- 🎚️ **Энкодеры** — переключение источников (PREV/NEXT)
-- ⚡ **TCP сервер** — коммуникация через localhost:18672
-- 🔌 **Plugin** — HotSpot StreamDeck совместимый плагин
+## Решение
 
-### Установка плагина
+**FIFINE D6 Button Mapper v2** — работает через TCP сокет.
 
-1. **Скопируйте плагин** в папку StreamDeck:
-```
-D:\python\ndi_remote\plugins\com.ndi.remote.sdPlugin
-  → C:\Users\admin\AppData\Roaming\HotSpot\StreamDock\plugins\com.ndi.remote.sdPlugin
-```
+## Как использовать
 
-2. **Откройте HotSpot StreamDeck**:
-   - Перейдите в "Plugins" → "NDI"
-   - Найдите "NDI Remote"
-   - Нажмите "Install"
+### Шаг 1: Запустите NDI Panel
 
-3. **Добавьте кнопки на панель**:
-   - CUT — Мгновенное переключение
-   - FADE — Плавное переключение
-   - PGM — Добавить в Program
-   - PVS — Добавить в Preview
-   - PREV/NEXT — Переключение источников (Knob)
-
-### Карта кнопок
-
-**По умолчанию (config_d6.json):**
-
-| Ряд 1 | R1C1 | R1C2 | R1C3 | R1C4 | R1C5 |
-|-------|------|------|------|------|------|
-| **Действие** | PGM 1 | PGM 2 | PGM 3 | PGM 4 | CUT |
-| **Источник** | #0 | #1 | #2 | #3 | - |
-
-| Ряд 2 | R2C1 | R2C2 | R2C3 | R2C4 | R2C5 |
-|-------|------|------|------|------|------|
-| **Действие** | PVS 1 | PVS 2 | PVS 3 | PVS 4 | FADE |
-| **Источник** | #0 | #1 | #2 | #3 | - |
-
-| Энкодеры | Левый | Правый |
-|----------|-------|--------|
-| **Действие** | PREV | NEXT |
-
-**Редактирование через GUI:**
 ```bash
-# Запустите редактор
-D:\python\ndi_remote\edit_d6_config.bat
+cd D:\python\ndi_remote
+.venv\Scripts\python.exe main.py
 ```
 
-**Возможности редактора:**
-- ✏️ Редактировать действие, метку, индекс источника
-- ➕ Добавлять новые кнопки
-- 🗑️ Удалять кнопки
-- 💾 Сохранять/загружать конфигурацию
-- 🔄 Сбросить на значения по умолчанию
+### Шаг 2: Запустите Mapper
+
+```bash
+cd D:\python\ndi_remote
+.venv\Scripts\python.exe fifine_mapper_v2.py
+```
+
+### Шаг 3: Отправляйте команды
+
+**Вариант A — Python:**
+```python
+import socket, json
+
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.connect(('127.0.0.1', 18673))
+s.sendall(json.dumps({'action': 'cut'}).encode())
+print(s.recv(1024).decode())
+s.close()
+```
+
+**Вариант B — Telnet:**
+```bash
+# Установите Telnet Client:
+# Windows Features -> Turn Windows features on or off -> Telnet Client
+
+telnet 127.0.0.1 18673
+{"action":"cut"}
+{"action":"pgm","button_id":"1"}
+```
+
+**Вариант C — PowerShell:**
+```powershell
+$w = New-Object system.Net.Sockets.WebClient
+$w.UploadString('127.0.0.1:18673', '{"action":"cut"}')
+```
+
+## Доступные команды
+
+```json
+{"action": "cut"}
+{"action": "fade"}
+{"action": "pgm", "button_id": "1"}
+{"action": "pgm", "button_id": "2"}
+{"action": "pgm", "button_id": "3"}
+{"action": "pgm", "button_id": "4"}
+{"action": "pvs", "button_id": "1"}
+{"action": "pvs", "button_id": "2"}
+{"action": "pvs", "button_id": "3"}
+{"action": "pvs", "button_id": "4"}
+{"action": "source_prev"}
+{"action": "source_next"}
+```
+
+## Автозапуск при старте Windows
+
+1. Создайте файл `fifine_control.bat`:
+```batch
+@echo off
+cd /d D:\python\ndi_remote
+start /MIN .venv\Scripts\python.exe main.py
+timeout /t 3
+start /MIN .venv\Scripts\python.exe fifine_mapper_v2.py
+exit
+```
+
+2. Откройте `shell:startup`:
+   - Win+R -> `shell:startup` -> Enter
+
+3. Создайте ярлык на `fifine_control.bat`
+
+## Архитектура
+
+```
+Команда -> TCP:18673 -> fifine_mapper_v2.py
+                                 |
+                                 v TCP:18672
+                           NDI Panel (main.py)
+```
+
+## Файлы
+
+| Файл | Описание |
+|------|----------|
+| `fifine_mapper_v2.py` | TCP сокет mapper |
+| `fifine_mapper.py` | pynput mapper (требует GUI) |
+| `fifine_bridge.py` | Фоновый bridge сервис |
+| `config_d6.json` | Конфигурация кнопок |
+| `d6_config_editor.py` | GUI редактор |
+| `run_mapper.bat` | Быстрый запуск |
+
+## Поддержка
+
+Если что-то не работает:
+1. Проверьте, что NDI Panel запущен
+2. Проверьте порт 18672: `netstat -ano | findstr 18672`
+3. Проверьте лог: `type fifine_bridge.log`
 
 ### Протокол TCP
 
@@ -249,6 +322,12 @@ ndi_remote/
 ├── color_utils.py           # Конвертация UYVY → RGB
 ├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
 ├── fifine_controller.py     # FIFINE D6 контроллер
+├── fifine_mapper.py         # pynput mapper (требует GUI)
+├── fifine_mapper_v2.py      # TCP socket mapper
+├── fifine_bridge.py         # Фоновый bridge сервис
+├── fifine_bridge.log        # Логи bridge
+├── test_accelerator.py      # Тест видеоускорителя
+├── FIFINE_CONTROL.md        # Инструкция FIFINE D6
 ├── video_accelerator/       # Видеоускоритель
 │   ├── __init__.py          # Фабрика ускорителей
 │   ├── base.py              # Базовый интерфейс
@@ -286,44 +365,95 @@ ndi_remote/
 | Производитель | Ускоритель | Пакет | Установка |
 |---------------|------------|-------|-----------|
 | NVIDIA | CUDA | `pycuda` | `pip install pycuda` |
+| NVIDIA | OpenCL | `pyopencl` | `pip install pyopencl` |
 | AMD | OpenCL | `pyopencl` | `pip install pyopencl` |
 | Intel | OpenCL | `pyopencl` | `pip install pyopencl` |
+| Любой | CPU | numpy+pil | Встроен |
 
-### Приоритет ускорителей
+### Установка
 
+**Быстрая установка всех ускорителей:**
+```bash
+pip install pycuda pyopencl
 ```
-1. CUDA (NVIDIA) — максимальная производительность
-2. OpenCL (AMD/Intel/NVIDIA) — универсальное ускорение
-3. CPU (NumPy + PIL) — fallback для любого CPU
+
+**Или по отдельности:**
+```bash
+# Только CPU (работает всегда)
+pip install numpy Pillow
+
+# Только OpenCL (универсальный)
+pip install pyopencl
+
+# Только CUDA (только NVIDIA, требует CUDA Toolkit)
+pip install pycuda
 ```
 
 ### Автоматический выбор
 
-```bash
-# Автовыбор (по умолчанию)
-python main.py
+При запуске система автоматически выбирает ускоритель:
 
+```bash
+python main.py
+```
+
+**Порядок приоритета:**
+1. CUDA (если NVIDIA GPU + pycuda установлен)
+2. OpenCL (если GPU + pyopencl установлен)
+3. CPU (fallback — всегда работает)
+
+**Ручной выбор через переменные окружения:**
+```bash
 # Принудительный CPU
 NDI_ACCELERATOR=cpu python main.py
 
-# Принудительный CUDA
-NDI_ACCELERATOR=cuda python main.py
-
 # Принудительный OpenCL
 NDI_ACCELERATOR=opencl python main.py
+
+# Принудительный CUDA
+NDI_ACCELERATOR=cuda python main.py
 ```
+
+### Тестирование
+
+```bash
+# Тест видеоускорителя
+python test_accelerator.py
+
+# Ожидаемый вывод:
+# GPU: NVIDIA GeForce RTX 3070 Ti
+# OpenCL: Yes
+# Accelerator: OpenCL (или CPU если GPU не найден)
+# Convert result: (480, 640, 3)
+```
+
+### Известные проблемы
+
+**pycuda на Python 3.14:**
+- Ошибка: `module 'pycuda.driver' has no attribute 'device_count'`
+- Причина: pycuda 2026.1 несовместима с Python 3.14
+- Решение: Используйте OpenCL вместо CUDA
 
 ### Консольный вывод
 
 ```
 === Hardware Detection ===
+GPU detection error: module 'pycuda.driver' has no attribute 'device_count'
 OpenCL GPUs: 1 found
-  - AMD: Radeon RX 580
-GPU: No
-CPU: 8 cores
+  - NVIDIA CUDA: NVIDIA GeForce RTX 3070 Ti
+CPU: Intel64 Family 6 Model 151 Stepping 2, GenuineIntel (16 cores, SIMD: SSE2, SSE3, AVX, FMA4, AVX2)
+GPU: Yes
+CPU: 16 cores
 ==========================
 
 VideoAccelerator: Using OpenCL (GPU acceleration via OpenCL)
+```
+
+**Или CPU fallback:**
+```
+VideoAccelerator: Using CPU (Optimized NumPy + PIL (SIMD))
+Accelerator: CPU
+Convert result: (480, 640, 3)
 ```
 
 ## Технические детали
