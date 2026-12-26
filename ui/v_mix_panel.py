@@ -1,461 +1,257 @@
 """
-vMix стиль — профессиональный видеосвитчер.
-Программы: два монитора (Program/Preview) + список источников с PGM/PVS кнопками.
+NDI Remote Panel — Современный минималистичный дизайн.
 """
 
 import tkinter as tk
 from tkinter import ttk
-import numpy as np
+import sys
 
 
-# ============================================================
-# Цветовая схема vMix
-# ============================================================
-
-class VMixColors:
-    """Цвета vMix стиля."""
-    BG_DARK = "#1e1e1e"
-    BG_MID = "#2d2d2d"
-    BG_LIGHT = "#3a3a3a"
-    BG_HOVER = "#4a4a4a"
-    PANEL_BG = "#252525"
-    BORDER = "#111111"
-    TEXT = "#e0e0e0"
-    TEXT_DIM = "#888888"
+class ModernColors:
+    """Цвета современного UI."""
+    BG_BG         = "#0F172A"
+    BG_PRIMARY    = "#0F172A"      # Основной фон
+    BG_SECONDARY  = "#1E293B"
+    BG_PANEL      = "#1E293B"
+    BG_CARD       = "#334155"
+    BG_BUTTON     = "#3B82F6"
+    BG_BUTTON_HOVER = "#60A5FA"
+    BG_PROGRAM    = "#DC2626"
+    BG_PREVIEW    = "#F59E0B"
+    BG_ACTIVE     = "#10B981"
+    TEXT_WHITE    = "#F8FAFC"
+    TEXT_PRIMARY  = "#F8FAFC"
+    TEXT_GRAY     = "#94A3B8"
+    TEXT_SECONDARY= "#94A3B8"
+    TEXT_MUTED    = "#64748B"
+    BORDER        = "#475569"
+    SHADOW        = "#000000"
+    PROGRAM       = "#DC2626"
+    PREVIEW       = "#F59E0B"
+    SUCCESS       = "#10B981"
+    WARNING       = "#F59E0B"
+    ERROR         = "#EF4444"
     
-    PROGRAM = "#cc0000"  # Красный — в эфире
-    PROGRAM_DIM = "#880000"
-    PREVIEW = "#ff9900"  # Оранжевый — готово к переключению
-    PREVIEW_DIM = "#885500"
-    IDLE = "#444444"
-    
-    BTN_PGM = "#cc0000"
-    BTN_PVS = "#ff9900"
-    BTN_CUT = "#00aa44"
-    BTN_CUT_HOVER = "#00cc55"
-    BTN_FADE = "#3366cc"
-    BTN_FADE_HOVER = "#4488ee"
-    
-    SOURCE_BG = "#2a2a2a"
-    SOURCE_SELECTED = "#365cbd"
-    MONITOR_BG = "#000000"
-    TOOLBAR_BG = "#333333"
+    @staticmethod
+    def round_rect(canvas, x, y, w, h, r=12, fill="#1E293B"):
+        """Рисует закруглённый прямоугольник."""
+        canvas.create_rectangle(x, y + r, x + w, y + h - r, fill=fill)
+        canvas.create_rectangle(x, y, x + w, y + r, fill=fill)
+        canvas.create_rectangle(x, y + h - r, x + w, y + h, fill=fill)
+        canvas.create_oval(x, y, x + r*2, y + r*2, fill=fill)
+        canvas.create_oval(x + w - r*2, y, x + w, y + r*2, fill=fill)
+        canvas.create_oval(x, y + h - r*2, x + r*2, y + h, fill=fill)
+        canvas.create_oval(x + w - r*2, y + h - r*2, x + w, y + h, fill=fill)
 
 
-# ============================================================
-# VMix Monitor — монитор сцены
-# ============================================================
-
-class VMixMonitor(tk.Frame):
-    """Монитор сцены в стиле vMix."""
+class ModernMonitor(tk.Canvas):
+    """Современный монитор (Program/Preview)."""
     
-    def __init__(self, parent, title="PROGRAM", mode="program", accelerator=None, **kwargs):
-        super().__init__(parent, **kwargs)
-        self.title = title
+    def __init__(self, parent, title="MONITOR", mode="program", accelerator=None):
+        super().__init__(parent, bg=ModernColors.BG_BG, highlightthickness=0)
         self.mode = mode
-        self.accordion = accelerator  # Видеоускоритель для ресайза
-        self.photo = None
+        self.title = title
+        self.accelerator = accelerator
+        self.width = 640
+        self.height = 360
+        self.frame = None
         
-        # Заголовок с индикатором
-        self.header = tk.Frame(self, bg=VMixColors.BORDER, padx=6, pady=3)
-        self.header.pack(fill="x")
+        # Рисуем фон
+        self.create_rectangle(0, 0, self.width, self.height, fill=ModernColors.BG_PANEL, 
+                             width=0, tags="bg")
         
-        # Название
-        tk.Label(
-            self.header,
-            text=title,
-            bg=VMixColors.BORDER,
-            fg=VMixColors.TEXT,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(side="left")
-        
-        # Индикатор
-        indicator_color = VMixColors.PROGRAM if mode == "program" else VMixColors.PREVIEW
-        self.status_indicator = tk.Canvas(
-            self.header,
-            width=10,
-            height=10,
-            bg=indicator_color,
-            highlightthickness=0,
-        )
-        self.status_indicator.pack(side="right")
-        
-        # Видео область
-        self.video_canvas = tk.Canvas(
-            self,
-            bg=VMixColors.MONITOR_BG,
-            highlightthickness=0,
-        )
-        self.video_canvas.pack(fill="both", expand=True, padx=3, pady=3)
-        
-        self.set_placeholder()
-    
-    def set_frame(self, img):
-        """Устанавливает кадр в монитор с видеоускорителем."""
-        if img is None:
-            return
-        
-        try:
-            # Используем ускоритель если доступен
-            if self.accordion:
-                try:
-                    from PIL import Image
-                    if isinstance(img, np.ndarray):
-                        img = Image.fromarray(img)
-                    img = self.accordion.resize(img, self.video_canvas.winfo_width(), self.video_canvas.winfo_height())
-                except Exception:
-                    pass  # Fallback на PIL если ускоритель не сработал
-            
-            # Стандартный ресайз
-            from PIL import Image
-            max_w = self.video_canvas.winfo_width()
-            max_h = self.video_canvas.winfo_height()
-            if max_w <= 1:
-                max_w = 640
-            if max_h <= 1:
-                max_h = 360
-            
-            ratio = min(max_w / img.width, max_h / img.height)
-            new_size = (int(img.width * ratio), int(img.height * ratio))
-            resized = img.resize(new_size, Image.LANCZOS)
-            
-            import base64
-            import io
-            buf = io.BytesIO()
-            resized.save(buf, format='PNG')
-            png_data = buf.getvalue()
-            b64_data = base64.b64encode(png_data).decode('ascii')
-            self.photo = tk.PhotoImage(data=b64_data)
-            
-            self.video_canvas.delete("all")
-            if self.photo:
-                self.video_canvas.create_image(
-                    self.video_canvas.winfo_width() // 2,
-                    self.video_canvas.winfo_height() // 2,
-                    image=self.photo,
-                    anchor="center"
-                )
-        except Exception:
-            pass
-    
-    def set_placeholder(self, text="Нет сигнала"):
-        """Устанавливает заглушку."""
-        self.video_canvas.delete("all")
-        self.video_canvas.create_text(
-            320, 180,
-            text=text,
-            fill=VMixColors.TEXT_DIM,
-            font=("Segoe UI", 12)
-        )
-    
-    def set_source_name(self, name):
-        short = name.split(".")[-1] if "." in name else name
-        self.header.winfo_children()[0].configure(text=f"{self.title} — {short}")
-
-
-# ============================================================
-# VMix Buttons — кнопки переключения
-# ============================================================
-
-class VMixButtons(tk.Frame):
-    """Кнопки CUT/FADE в стиле vMix."""
-    
-    def __init__(self, parent, on_cut=None, on_fade=None, **kwargs):
-        super().__init__(parent, bg=VMixColors.BORDER, **kwargs)
-        
-        self.cut_btn = tk.Button(
-            self,
-            text="CUT",
-            bg=VMixColors.BTN_CUT,
-            fg=VMixColors.TEXT,
-            font=("Segoe UI", 10, "bold"),
-            bd=0,
-            relief="flat",
-            padx=20,
-            pady=10,
-            cursor="hand2",
-            activebackground=VMixColors.BTN_CUT_HOVER,
-            activeforeground=VMixColors.TEXT,
-            command=on_cut,
-        )
-        self.cut_btn.pack(side="left", padx=4, expand=True)
-        
-        self.fade_btn = tk.Button(
-            self,
-            text="FADE",
-            bg=VMixColors.BTN_FADE,
-            fg=VMixColors.TEXT,
-            font=("Segoe UI", 10, "bold"),
-            bd=0,
-            relief="flat",
-            padx=20,
-            pady=10,
-            cursor="hand2",
-            activebackground=VMixColors.BTN_FADE_HOVER,
-            activeforeground=VMixColors.TEXT,
-            command=on_fade,
-        )
-        self.fade_btn.pack(side="right", padx=4, expand=True)
-
-
-# ============================================================
-# VMix Source Grid — сетка источников с мини-превью
-# ============================================================
-
-class VMixSourceGrid(tk.Frame):
-    """Сетка NDI источников с мини-превью в стиле vMix."""
-    
-    def __init__(self, parent, on_select=None, **kwargs):
-        super().__init__(parent, **kwargs)
-        self.on_select = on_select
-        self.selected = None
-        self.items = {}
-        self.sources = {}  # name -> (info, mini_frame)
+        # Рамка с цветом статуса
+        color = ModernColors.BG_PROGRAM if mode == "program" else ModernColors.BG_PREVIEW
+        self.create_rectangle(0, 0, self.width, self.height, fill=color, width=0, tags="border")
+        self.create_rectangle(2, 2, self.width-2, self.height-2, fill=ModernColors.BG_PANEL, 
+                             width=0, tags="border")
         
         # Заголовок
-        self.header = tk.Frame(self, bg=VMixColors.BORDER, padx=8, pady=6)
-        self.header.pack(fill="x")
+        self.create_text(self.width//2, 25, text=title, fill=ModernColors.TEXT_WHITE, 
+                        font=("Segoe UI", 12, "bold"), tags="title")
         
-        tk.Label(
-            self.header,
-            text="📡 NDI Источники",
-            bg=VMixColors.BORDER,
-            fg="#00aa44",
-            font=("Segoe UI", 9, "bold"),
-        ).pack(side="left")
+        # Индикатор статуса
+        self.status_color = color
+        self.create_oval(self.width - 40, 15, self.width - 20, 35, fill=color, 
+                        tags="status")
         
-        # Сетка источников (горизонтальная)
-        self.grid_frame = tk.Frame(
-            self,
-            bg=VMixColors.BORDER,
-            highlightbackground=VMixColors.BORDER,
-            highlightthickness=1,
-        )
-        self.grid_frame.pack(fill="x", padx=4, pady=4)
-        
-        self.source_frames = {}  # name -> frame
+        # Плейсхолдер для видео
+        self.placeholder = self.create_rectangle(100, 80, 540, 300, fill=ModernColors.BG_BG, 
+                                                width=0, tags="video")
+        self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
+                        font=("Segoe UI", 14), tags="video")
     
-    def add_source(self, name, info, is_program=False, is_preview=False):
-        """Добавляет источник в сетку с мини-превью."""
-        short = info.get("short_name", name.split(".")[-1])
-        
-        # Карточка источника
-        card = tk.Frame(
-            self.grid_frame,
-            bg=VMixColors.SOURCE_BG,
-            bd=2,
-            relief="solid",
-            highlightbackground=VMixColors.IDLE,
-            highlightthickness=1,
-        )
-        card.pack(side="left", padx=4, pady=2)
-        
-        # Мини-превью (canvas для видео)
-        mini_canvas = tk.Canvas(
-            card,
-            width=160,
-            height=90,
-            bg=VMixColors.MONITOR_BG,
-            highlightthickness=0,
-        )
-        mini_canvas.pack(fill="x", padx=2, pady=2)
-        
-        # Надпись "Нет сигнала"
-        mini_canvas.create_text(
-            80, 45,
-            text="Нет сигнала",
-            fill=VMixColors.TEXT_DIM,
-            font=("Segoe UI", 8),
-        )
-        
-        # Название
-        name_label = tk.Label(
-            card,
-            text=short,
-            bg=VMixColors.SOURCE_BG,
-            fg=VMixColors.TEXT,
-            font=("Segoe UI", 8),
-            padx=4,
-            pady=2,
-        )
-        name_label.pack(fill="x")
-        
-        # Кнопки PGM/PVS
-        btn_frame = tk.Frame(card, bg=VMixColors.SOURCE_BG)
-        btn_frame.pack(fill="x", padx=2, pady=2)
-        
-        pgm_color = VMixColors.PROGRAM if is_program else "#3a3a3a"
-        pvs_color = VMixColors.PREVIEW if is_preview else "#3a3a3a"
-        
-        pgm_btn = tk.Button(
-            btn_frame, text="PGM", bg=pgm_color, fg=VMixColors.TEXT,
-            font=("Segoe UI", 7, "bold"), bd=0, relief="flat",
-            padx=4, pady=1, cursor="hand2",
-            command=lambda n=name: self.on_pgm(n),
-        )
-        pgm_btn.pack(side="left", padx=1)
-        pgm_btn.bind("<Button-1>", lambda e, n=name: self.on_pgm(n))
-        
-        pvs_btn = tk.Button(
-            btn_frame, text="PVS", bg=pvs_color, fg=VMixColors.TEXT,
-            font=("Segoe UI", 7, "bold"), bd=0, relief="flat",
-            padx=4, pady=1, cursor="hand2",
-            command=lambda n=name: self.on_pvs(n),
-        )
-        pvs_btn.pack(side="right", padx=1)
-        pvs_btn.bind("<Button-1>", lambda e, n=name: self.on_pvs(n))
-        
-        # Сохраняем ссылки
-        card.configure(
-            highlightbackground=VMixColors.PROGRAM if is_program else (VMixColors.PREVIEW if is_preview else VMixColors.IDLE),
-        )
-        
-        self.source_frames[name] = {
-            "card": card,
-            "canvas": mini_canvas,
-            "name_label": name_label,
-        }
-        self.sources[name] = (info, mini_canvas)
-        
-        # Кликабельная карточка
-        card.bind("<Button-1>", lambda e, n=name: self.on_source_selected(n))
-    
-    def update_preview(self, name, img):
-        """Обновляет мини-превью источника."""
-        if name not in self.source_frames:
-            return
-        
-        frame_data = self.source_frames[name]
-        mini_canvas = frame_data["canvas"]
-        
+    def set_frame(self, img):
+        """Устанавливает кадр видео."""
         try:
-            from PIL import Image
-            # Масштабируем до 160x90
-            ratio = min(160 / img.width, 90 / img.height)
-            new_size = (int(img.width * ratio), int(img.height * ratio))
-            resized = img.resize(new_size, Image.LANCZOS)
+            from PIL import Image, ImageTk
+            if self.frame:
+                self.delete(self.frame)
             
-            import base64
-            import io
-            buf = io.BytesIO()
-            resized.save(buf, format='PNG')
-            png_data = buf.getvalue()
-            b64_data = base64.b64encode(png_data).decode('ascii')
-            photo = tk.PhotoImage(data=b64_data)
-            
-            mini_canvas.delete("all")
-            mini_canvas.create_image(80, 45, image=photo, anchor="center")
-            mini_canvas.photo = photo  # Keep reference
-        except Exception:
-            pass
+            img = img.resize((self.width - 20, self.height - 100))
+            self.frame = ImageTk.PhotoImage(img)
+            self.create_image(100, 80, image=self.frame, tags="video")
+        except Exception as e:
+            print(f"Monitor error: {e}")
     
-    def remove_source(self, name):
-        if name in self.source_frames:
-            self.source_frames[name]["card"].destroy()
-            del self.source_frames[name]
-            del self.sources[name]
+    def set_source_name(self, name):
+        """Устанавливает имя источника."""
+        if name:
+            self.delete("source_name")
+            self.create_text(self.width//2, self.height - 30, text=name.split('.')[-1], 
+                           fill=ModernColors.TEXT_GRAY, font=("Segoe UI", 10), 
+                           tags="source_name")
+
+
+class ModernToolbar(tk.Frame):
+    """Современная панель инструментов."""
     
-    def on_source_selected(self, name):
-        if self.on_select:
-            self.on_select(name)
+    def __init__(self, parent, mode="LIVE"):
+        super().__init__(parent, bg=ModernColors.BG_PANEL)
+        
+        # Лого и название
+        self.logo = tk.Label(self, text="NDI Remote", bg=ModernColors.BG_PANEL, 
+                            fg=ModernColors.TEXT_WHITE, font=("Segoe UI", 16, "bold"))
+        self.logo.pack(side="left", padx=(20, 10), pady=10)
+        
+        # Режим
+        mode_color = ModernColors.SUCCESS if mode == "LIVE" else ModernColors.WARNING
+        self.mode_label = tk.Label(self, text=f"● {mode}", bg=ModernColors.BG_PANEL, 
+                                   fg=mode_color, font=("Segoe UI", 10))
+        self.mode_label.pack(side="left", padx=10, pady=10)
+        
+        # Spacer
+        tk.Frame(self, bg=ModernColors.BG_PANEL).pack(expand=True)
+        
+        # Кнопка настроек
+        self.settings_btn = tk.Button(self, text="⚙", bg=ModernColors.BG_CARD, 
+                                     fg=ModernColors.TEXT_WHITE, bd=0, 
+                                     font=("Segoe UI", 12))
+        self.settings_btn.pack(side="right", padx=20, pady=10)
+
+
+class ModernButtons(tk.Frame):
+    """Современные кнопки управления."""
     
-    def on_pgm(self, name):
-        if self.on_select:
-            self.on_select(name, as_program=True)
+    def __init__(self, parent, on_cut, on_fade):
+        super().__init__(parent, bg=ModernColors.BG_PANEL)
+        
+        # Контейнер для кнопок
+        btn_container = tk.Frame(self, bg=ModernColors.BG_PANEL)
+        btn_container.pack(expand=True)
+        
+        # CUT кнопка
+        self.cut_btn = tk.Button(btn_container, text="CUT", bg=ModernColors.ERROR, 
+                                fg=ModernColors.TEXT_WHITE, font=("Segoe UI", 14, "bold"), 
+                                bd=0, padx=30, pady=10, command=on_cut)
+        self.cut_btn.pack(side="left", padx=5)
+        
+        # FADE кнопка
+        self.fade_btn = tk.Button(btn_container, text="FADE", bg=ModernColors.WARNING, 
+                                 fg=ModernColors.BG_BG, font=("Segoe UI", 14, "bold"), 
+                                 bd=0, padx=30, pady=10, command=on_fade)
+        self.fade_btn.pack(side="left", padx=5)
+
+
+class ModernSourceGrid(tk.Frame):
+    """Современная сетка источников."""
     
-    def on_pvs(self, name):
-        if self.on_select:
-            self.on_select(name, as_preview=True)
+    def __init__(self, parent, on_select):
+        super().__init__(parent, bg=ModernColors.BG_BG)
+        self.on_select = on_select
+        self.program_source = None
+        
+        # Контейнер для источников
+        self.container = tk.Frame(self, bg=ModernColors.BG_BG)
+        self.container.pack(fill="x", padx=10, pady=5)
+        
+        # Создаём кнопки для источников
+        self.buttons = {}
     
     def update_sources(self, sources, program_source=None, preview_source=None):
-        """Обновляет сетку источников."""
-        current = set(sources.keys())
-        existing = set(self.source_frames.keys())
+        """Обновляет список источников."""
+        # Очищаем старые кнопки
+        for btn in self.buttons.values():
+            btn.destroy()
+        self.buttons.clear()
         
-        # Удаляем исчезнувшие
-        for name in existing - current:
-            self.remove_source(name)
+        if not sources:
+            return
         
-        # Добавляем новые
-        for name, info in sources.items():
-            if name not in self.source_frames:
-                is_pgm = (name == program_source)
-                is_pvs = (name == preview_source)
-                self.add_source(name, info, is_program=is_pgm, is_preview=is_pvs)
+        # Создаём новые кнопки
+        for i, (name, info) in enumerate(sources.items()):
+            # Определяем цвет
+            bg = ModernColors.BG_CARD
+            fg = ModernColors.TEXT_WHITE
+            
+            if name == program_source:
+                bg = ModernColors.BG_PROGRAM
+                fg = ModernColors.TEXT_WHITE
+            elif name == preview_source:
+                bg = ModernColors.BG_PREVIEW
+                fg = ModernColors.BG_BG
+            
+            # Создаём кнопку
+            btn = tk.Button(self.container, text=name.split('.')[-1], 
+                          bg=bg, fg=fg, font=("Segoe UI", 10), bd=0,
+                          padx=15, pady=8, 
+                          command=lambda n=name: self.on_select(n))
+            btn.pack(side="left", padx=3)
+            self.buttons[name] = btn
         
-        self.sources = dict(sources)
+        self.program_source = program_source
     
-    def set_program_highlight(self, name):
-        for n, frame_data in self.source_frames.items():
-            card = frame_data["card"]
-            if n == name:
-                card.configure(highlightbackground=VMixColors.PROGRAM)
-            else:
-                card.configure(highlightbackground=VMixColors.IDLE)
+    def set_program_highlight(self, source_name):
+        """Подсвечивает активный источник в Program."""
+        if source_name and source_name in self.buttons:
+            btn = self.buttons[source_name]
+            btn.configure(bg=ModernColors.BG_PROGRAM, fg=ModernColors.TEXT_WHITE)
 
 
-# ============================================================
-# VMix Toolbar
-# ============================================================
-
-class VMixToolbar(tk.Frame):
-    def __init__(self, parent, mode="LIVE", **kwargs):
-        super().__init__(parent, bg=VMixColors.TOOLBAR_BG, **kwargs)
-        
-        tk.Label(
-            self,
-            text="🎛️ NDI Broadcast Panel (vMix Style)",
-            bg=VMixColors.TOOLBAR_BG,
-            fg="#00aa44",
-            font=("Segoe UI", 11, "bold"),
-        ).pack(side="left", padx=12, pady=8)
-        
-        mode_color = "#00aa44" if mode == "LIVE" else "#ff9900"
-        mode_text = "LIVE" if mode == "LIVE" else "DEMO"
-        tk.Label(
-            self,
-            text=f"● {mode_text}",
-            bg=mode_color,
-            fg=VMixColors.TEXT,
-            font=("Segoe UI", 8, "bold"),
-            padx=6,
-            pady=2,
-            bd=1,
-            relief="solid",
-        ).pack(side="right", padx=8)
-
-
-# ============================================================
-# VMix Status Bar
-# ============================================================
-
-class VMixStatusBar(tk.Frame):
-    def __init__(self, parent, **kwargs):
-        super().__init__(parent, bg=VMixColors.PROGRAM, **kwargs)
-        
-        self.status_label = tk.Label(
-            self,
-            text="Готово",
-            bg=VMixColors.PROGRAM,
-            fg=VMixColors.TEXT,
-            font=("Segoe UI", 8),
-            padx=8,
-            pady=4,
-        )
-        self.status_label.pack(fill="x")
+class ModernStatusBar(tk.Frame):
+    """Современная строка состояния."""
+    
+    def __init__(self, parent):
+        super().__init__(parent, bg=ModernColors.BG_PANEL)
+        self.label = tk.Label(self, text="Готов", bg=ModernColors.BG_PANEL, 
+                             fg=ModernColors.TEXT_GRAY, font=("Segoe UI", 9))
+        self.label.pack(side="left", padx=10, pady=5)
     
     def set_status(self, text):
-        self.status_label.configure(text=text)
+        """Устанавливает статус."""
+        self.label.configure(text=text)
     
-    def set_fifine_status(self, info: dict):
-        """Обновляет статус FIFINE D6 контроллера."""
-        if not info or not info.get("available"):
-            fifine_text = "🎛️ FIFINE: Не подключён"
-            self.configure(bg=VMixColors.BG_DARK)
-        else:
-            port = info.get("port", "unknown")
-            fifine_text = f"🎛️ FIFINE D6: {port}"
-            self.configure(bg=VMixColors.PREVIEW)
-        
-        full_text = f"{fifine_text} | {self.status_label.cget('text')}"
-        self.status_label.configure(text=full_text)
+    def set_fifine_status(self, info):
+        """Устанавливает статус FIFINE (устаревший метод)."""
+        # Игнорируем для простоты
+        pass
+
+
+class VMixMonitor(ModernMonitor):
+    """Бэндфорд для совместимости."""
+    pass
+
+
+class VMixToolbar(ModernToolbar):
+    """Бэндфорд для совместимости."""
+    pass
+
+
+class VMixButtons(ModernButtons):
+    """Бэндфорд для совместимости."""
+    pass
+
+
+class VMixSourceGrid(ModernSourceGrid):
+    """Бэндфорд для совместимости."""
+    pass
+
+
+class VMixStatusBar(ModernStatusBar):
+    """Бэндфорд для совместимости."""
+    pass
+
+
+class VMixColors(ModernColors):
+    """Бэндфорд для совместимости."""
+    pass

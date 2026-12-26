@@ -43,7 +43,7 @@ class NDIRemoteApp:
         self.root.title("NDI Broadcast Panel (vMix)")
         self.root.geometry("1200x750")
         self.root.minsize(900, 600)
-        self.root.configure(bg=VMixColors.BG_DARK)
+        self.root.configure(bg=VMixColors.BG_PRIMARY)
 
         deps = check_dependencies()
         print(f"=== NDI vMix Panel ===")
@@ -346,7 +346,7 @@ class NDIRemoteApp:
         self.toolbar = VMixToolbar(self.root, mode=mode)
         self.toolbar.pack(fill="x")
         
-        main = tk.Frame(self.root, bg=VMixColors.BG_DARK)
+        main = tk.Frame(self.root, bg=VMixColors.BG_PRIMARY)
         main.pack(fill="both", expand=True, padx=4, pady=4)
         
         # PROGRAM (в эфире)
