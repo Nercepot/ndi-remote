@@ -103,6 +103,9 @@ class ModernMonitor(tk.Canvas):
                                                 width=0, tags="placeholder")
         self._placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
                         font=("Segoe UI", 14), tags="placeholder")
+        
+        # TEST: красный прямоугольник для проверки canvas
+        self.create_rectangle(100, 50, 200, 150, fill="red", tags="test_red")
     
     def _on_resize(self, event):
         """При изменении размера окна — пересчитываем позицию и размер видео."""
@@ -185,6 +188,9 @@ class ModernMonitor(tk.Canvas):
             self.video_photo = ImageTk.PhotoImage(img)
             # Сохраняем canvas item ID для удаления следующего кадра
             self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
+            
+            # TEST: Нарисуем красный прямоугольник поверх видео для отладки
+            self.create_rectangle(x, y, x + new_w, y + new_h, outline="red", width=2, tags="debug_box")
             
             # Принудительно обновляем canvas
             self.update_idletasks()
