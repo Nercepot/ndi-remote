@@ -122,6 +122,100 @@ cd D:\python\ndi_remote
 2. Если Program пустой — тот же источник показывается и на Program
 3. Оба монитора обновляются параллельно в реальном времени
 
+## FIFINE D6 Stream Deck Integration
+
+Управление панелью через кнопки и энкодеры Fifine D6 (HotSpot StreamDeck).
+
+### Возможности
+
+- 🎛️ **6 кнопок** — CUT, FADE, PGM, PVS, PREV, NEXT
+- 🎚️ **Энкодеры** — переключение источников (PREV/NEXT)
+- ⚡ **TCP сервер** — коммуникация через localhost:18672
+- 🔌 **Plugin** — HotSpot StreamDeck совместимый плагин
+
+### Установка плагина
+
+1. **Скопируйте плагин** в папку StreamDeck:
+```
+D:\python\ndi_remote\plugins\com.ndi.remote.sdPlugin
+  → C:\Users\admin\AppData\Roaming\HotSpot\StreamDock\plugins\com.ndi.remote.sdPlugin
+```
+
+2. **Откройте HotSpot StreamDeck**:
+   - Перейдите в "Plugins" → "NDI"
+   - Найдите "NDI Remote"
+   - Нажмите "Install"
+
+3. **Добавьте кнопки на панель**:
+   - CUT — Мгновенное переключение
+   - FADE — Плавное переключение
+   - PGM — Добавить в Program
+   - PVS — Добавить в Preview
+   - PREV/NEXT — Переключение источников (Knob)
+
+### Карта кнопок
+
+| Кнопка | Действие |
+|--------|----------|
+| **CUT** | Мгновенное переключение PVS → PGM |
+| **FADE** | Плавное переключение (как CUT) |
+| **PGM** | Добавляет первый источник в Program |
+| **PVS** | Добавляет неактивный источник в Preview |
+| **PREV** (Knob) | Пред. источник |
+| **NEXT** (Knob) | След. источник |
+
+### Протокол TCP
+
+Сервер работает на порту **18672** (localhost).
+
+**Формат сообщения:**
+```json
+{
+  "type": "streamdeck_event",
+  "action": "cut",
+  "data": {
+    "event": "didPress",
+    "instance": 0
+  }
+}
+```
+
+**Доступные actions:**
+- `cut` — Мгновенное переключение
+- `fade` — Плавное переключение
+- `pgm` — Добавить в Program
+- `pvs` — Добавить в Preview
+- `source_prev` — Пред. источник
+- `source_next` — След. источник
+- `knob_*` — Поворот энкодера
+
+### Архитектура
+
+```
+Fifine D6 → HotSpot StreamDeck → Plugin (TCP client)
+                                  ↓ TCP:18672
+                            NDI Remote App (TCP server)
+```
+
+### Установка зависимостей
+
+```bash
+cd D:\python\ndi_remote
+.venv\Scripts\python.exe -m pip install websockets
+```
+
+### Консольный вывод
+
+```
+FIFINE D6: Using Stream Deck plugin approach
+FIFINE D6: Using Stream Deck plugin (TCP on port 18672)
+FIFINE D6: Controller ready (TCP server on port 18672)
+NDI Remote: TCP server started on port 18672
+NDI Remote: Connection from ('127.0.0.1', 58468)
+NDI Remote: Received from ('127.0.0.1', 58468): {"type": "streamdeck_event", ...}
+NDI Remote: CUT
+```
+
 ## Структура проекта
 
 ```
@@ -131,6 +225,7 @@ ndi_remote/
 ├── config.py                # Настройки и темы
 ├── color_utils.py           # Конвертация UYVY → RGB
 ├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
+├── fifine_controller.py     # FIFINE D6 контроллер
 ├── video_accelerator/       # Видеоускоритель
 │   ├── __init__.py          # Фабрика ускорителей
 │   ├── base.py              # Базовый интерфейс
@@ -138,6 +233,12 @@ ndi_remote/
 │   ├── cuda.py              # NVIDIA CUDA
 │   ├── opencl.py            # AMD/Intel/NVIDIA OpenCL
 │   └── detect.py            # Детект железа
+├── plugins/
+│   └── com.ndi.remote.sdPlugin/  # Stream Deck плагин
+│       ├── manifest.json    # Описание плагина
+│       ├── NDIRemoteController.py  # Контроллер
+│       ├── index_pi.html    # PropertyInspector
+│       └── static/images/   # Иконки
 ├── ui/
 │   ├── v_mix_panel.py       # vMix Panel компоненты
 │   └── widgets.py           # Виджеты
@@ -253,6 +354,8 @@ rgb = np.stack([r, g, b], axis=-1)
 8. **PGM/PVS Buttons** — выбор сцены для каждого источника
 9. **CUT/FADE** — переключение сцен с управлением потоками
 10. **Video Accelerator** — GPU/CPU ускорение конвертации
+11. **TCP Server** — порт 18672 для Stream Deck плагина
+12. **FIFINE D6 Controller** — USB/HID контроллер (Stream Deck plugin)
 
 ### Видеоускоритель архитектура
 
