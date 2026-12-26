@@ -4,13 +4,12 @@ NDI Remote Panel — Современный минималистичный ди�
 
 import tkinter as tk
 from tkinter import ttk
-import sys
 
 
 class ModernColors:
     """Цвета современного UI."""
     BG_BG         = "#0F172A"
-    BG_PRIMARY    = "#0F172A"      # Основной фон
+    BG_PRIMARY    = "#0F172A"
     BG_SECONDARY  = "#1E293B"
     BG_PANEL      = "#1E293B"
     BG_CARD       = "#334155"
@@ -44,6 +43,17 @@ class ModernColors:
         canvas.create_oval(x + w - r*2, y + h - r*2, x + w, y + h, fill=fill)
 
 
+class StatusIndicator:
+    """Обёртка для status_indicator (canvas item ID)."""
+    def __init__(self, canvas, item_id):
+        self.canvas = canvas
+        self.item_id = item_id
+    
+    def configure(self, **kwargs):
+        if 'bg' in kwargs:
+            self.canvas.itemconfig(self.item_id, fill=kwargs['bg'])
+
+
 class ModernMonitor(tk.Canvas):
     """Современный монитор (Program/Preview)."""
     
@@ -67,18 +77,19 @@ class ModernMonitor(tk.Canvas):
                              width=0, tags="border")
         
         # Заголовок
-        self.create_text(self.width//2, 25, text=title, fill=ModernColors.TEXT_WHITE, 
+        self.title_text = self.create_text(self.width//2, 25, text=title, fill=ModernColors.TEXT_WHITE, 
                         font=("Segoe UI", 12, "bold"), tags="title")
         
-        # Индикатор статуса
+        # Индикатор статуса (как oval item)
         self.status_color = color
-        self.create_oval(self.width - 40, 15, self.width - 20, 35, fill=color, 
+        self._status_item_id = self.create_oval(self.width - 40, 15, self.width - 20, 35, fill=color, 
                         tags="status")
+        self.status_indicator = StatusIndicator(self, self._status_item_id)
         
         # Плейсхолдер для видео
         self.placeholder = self.create_rectangle(100, 80, 540, 300, fill=ModernColors.BG_BG, 
                                                 width=0, tags="video")
-        self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
+        self.placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
                         font=("Segoe UI", 14), tags="video")
     
     def set_frame(self, img):
@@ -97,8 +108,9 @@ class ModernMonitor(tk.Canvas):
     def set_source_name(self, name):
         """Устанавливает имя источника."""
         if name:
-            self.delete("source_name")
-            self.create_text(self.width//2, self.height - 30, text=name.split('.')[-1], 
+            if hasattr(self, 'source_name_text'):
+                self.delete(self.source_name_text)
+            self.source_name_text = self.create_text(self.width//2, self.height - 30, text=name.split('.')[-1], 
                            fill=ModernColors.TEXT_GRAY, font=("Segoe UI", 10), 
                            tags="source_name")
 

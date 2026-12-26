@@ -594,6 +594,14 @@ class NDIRemoteApp:
                 test_name = list(sources.keys())[0]
                 print(f"LIVE: тест на {test_name}...")
                 recv = self.manager.subscribe(test_name)
+                print(f"LIVE: subscribe returned: {recv}")
+                if not recv:
+                    print(f"LIVE: ERROR - receiver is None!")
+                    print(f"LIVE: _source_objects keys: {list(self.manager._source_objects.keys())}")
+                    print(f"LIVE: sources.keys(): {list(sources.keys())}")
+                else:
+                    print(f"LIVE: Receiver created OK")
+                    print(f"LIVE: _recv_threads: {list(self.manager._recv_threads.keys())}")
                 time.sleep(3)
                 frame = self.manager.get_frame(test_name)
                 

@@ -362,6 +362,7 @@ class NDIRecvThread(threading.Thread):
         self.running = True
         self.error = None
         self._error_shown = False
+        self._count = 0  # Инициализируем счётчик
 
     def run(self):
         """Фоновый поток приёма NDI кадров."""
@@ -388,10 +389,11 @@ class NDIRecvThread(threading.Thread):
                         self._error_shown = True
                     time.sleep(0.1)
                     continue
+                
+                # Отладка: печатаем тип кадра
+                if self._count % 30 == 0:  # Каждые 30 кадров
+                    print(f"NDIRecv[{self.source_name}] type={frame_type}, video={'yes' if video_frame else 'no'}")
 
-                # Считаем кадры
-                if not hasattr(self, '_count'):
-                    self._count = 0
                 self._count += 1
 
                 # Обработка видео кадра
