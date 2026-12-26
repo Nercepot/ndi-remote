@@ -67,6 +67,7 @@ class ModernMonitor(tk.Canvas):
         self.height = 360
         self.frame = None
         self.video_photo = None
+        self.video_pil = None  # оригинал PIL для ресайза
         self.video_item = None
         self._placeholder_item = None
         self._placeholder_text = None
@@ -104,7 +105,7 @@ class ModernMonitor(tk.Canvas):
     
     def _on_resize(self, event):
         """При изменении размера окна — пересчитываем позицию и размер видео."""
-        if not hasattr(self, 'video_photo') or self.video_photo is None:
+        if not hasattr(self, 'video_pil') or self.video_pil is None:
             return
         cw, ch = event.width, event.height
         # Сохраняем соотношение сторон 16:9
@@ -122,8 +123,8 @@ class ModernMonitor(tk.Canvas):
         # Удаляем старое изображение
         if hasattr(self, 'video_item') and self.video_item:
             self.delete(self.video_item)
-        # Масштабируем и рисуем заново
-        img = self.video_photo
+        # Масштабируем оригинал PIL и рисуем заново
+        img = self.video_pil
         scaled = img.resize((new_w, new_h), Image.LANCZOS)
         self.video_photo = ImageTk.PhotoImage(scaled)
         self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
@@ -147,6 +148,7 @@ class ModernMonitor(tk.Canvas):
             # Удаляем старое видео (по canvas item ID) и плейсхолдер
             if hasattr(self, 'video_item'):
                 self.delete(self.video_item)
+            self.video_pil = None  # освобождаем старый PIL
             if hasattr(self, '_placeholder_item'):
                 self.delete(self._placeholder_item)
             if hasattr(self, '_placeholder_text'):
@@ -177,6 +179,8 @@ class ModernMonitor(tk.Canvas):
             y = 30 + (max_h - new_h) // 2
             
             # Храним PhotoImage отдельно — иначе GC уничтожит его!
+            # И оригинал PIL для ресайза при изменении окна
+            self.video_pil = img
             self.video_photo = ImageTk.PhotoImage(img)
             # Сохраняем canvas item ID для удаления следующего кадра
             self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
