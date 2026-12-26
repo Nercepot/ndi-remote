@@ -156,10 +156,19 @@ class NDIRemoteApp:
             source_index: индекс источника в списке (0, 1, 2, 3)
         """
         sources = self.manager.get_sources()
-        if sources and source_index < len(sources):
-            return sources[source_index].source_name
-        elif sources:
-            return sources[0].source_name
+        
+        # Поддержка dict и list
+        if isinstance(sources, dict):
+            source_list = list(sources.keys())
+        elif isinstance(sources, list):
+            source_list = [s.source_name if hasattr(s, 'source_name') else str(s) for s in sources]
+        else:
+            source_list = []
+        
+        if source_index < len(source_list):
+            return source_list[source_index]
+        elif source_list:
+            return source_list[0]
         return None
 
     def _start_tcp_server(self):
