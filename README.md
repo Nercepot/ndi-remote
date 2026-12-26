@@ -6,11 +6,12 @@
 
 - 🔍 **Автоматический поиск** NDI источников в сети
 - 📺 **Dual Monitor** — Program (красный) + Preview (оранжевый) в реальном времени
-- 🎛️ **vMix дизайн** — профессиональный тёмный интерфейс видеосвитчера
-- ⚡ **Параллельное видео** — оба монитора обновляются (~30 fps)
+- 🖥️ **vMix дизайн** — профессиональный тёмный интерфейс видеосвитчера
+- ⚡ **Видеоускорение** — GPU acceleration (NVIDIA CUDA + AMD/Intel OpenCL)
 - 🎯 **PGM/PVS кнопки** — выбор сцены для каждого источника
 - 🔄 **CUT/FADE** — мгновенное или плавное переключение
-- 📡 **Первый источник в Preview** — автоматически при запуске
+- 📡 **Горизонтальная сетка** — источники с мини-превью в реальном времени
+- 🎬 **Первый источник в Preview** — автоматически при запуске
 - ⚙️ **Автоматическое переключение** LIVE/DEMO режимов
 
 ## Режимы работы
@@ -25,7 +26,7 @@
 - Pillow и numpy
 
 **Поддерживаемые форматы кадров:**
-- `FOURCC_VIDEO_TYPE_UYVY` — конвертация через numpy (UYVY → RGB)
+- `FOURCC_VIDEO_TYPE_UYVY` — конвертация через numpy/OpenCL (UYVY → RGB)
 - `FOURCC_VIDEO_TYPE_BGRA` — прямо в PIL RGBA
 - `FOURCC_VIDEO_TYPE_RGBA` — прямо в PIL RGBA
 - `FOURCC_VIDEO_TYPE_RGBX` / `BGRX` — конвертация в RGBA
@@ -47,7 +48,20 @@ cd D:\python\ndi_remote
 .venv\Scripts\python.exe -m pip install ndi-python Pillow numpy
 ```
 
-### 3. Запуск
+### 3. Установка GPU ускорителей (опционально)
+
+```bash
+# NVIDIA GPU (рекомендуется для NVIDIA)
+pip install pycuda
+
+# AMD/Intel GPU
+pip install pyopencl
+
+# Или оба для максимальной совместимости
+pip install pycuda pyopencl
+```
+
+### 4. Запуск
 
 ```powershell
 cd D:\python\ndi_remote
@@ -63,14 +77,18 @@ cd D:\python\ndi_remote
 │                      │                             │
 │   PROGRAM [🔴]       │   PREVIEW [🟠]              │
 │   (в эфире)          │   (готово к переключению)   │
+│   1920x1080          │   1920x1080                 │
 │                      │                             │
 ├──────────────────────┴─────────────────────────────┤
 │          [CUT]                 [FADE]              │ ← Кнопки
 ├────────────────────────────────────────────────────┤
 │  📡 NDI Источники                                  │
-│  Source 1              PGM   PVS                   │
-│  Source 2              PGM   PVS                   │
-│  Source 3              PGM   PVS                   │
+│  ┌────────┐  ┌────────┐  ┌────────┐              │
+│  │Mini-   │  │Mini-   │  │Mini-   │              │
+│  │Preview │  │Preview │  │Preview │              │
+│  │Source1 │  │Source2 │  │Source3 │              │
+│  │ PGM PVS│  │ PGM PVS│  │ PGM PVS│              │
+│  └────────┘  └────────┘  └────────┘              │
 ├────────────────────────────────────────────────────┤
 │  LIVE | Sources: 3 | PGM: Source 1 | PVS: —        │ ← Status
 └────────────────────────────────────────────────────┘
@@ -84,9 +102,9 @@ cd D:\python\ndi_remote
 | **Preview (PVS)** | Оранжевый индикатор — готово к переключению |
 | **PGM кнопка** | Добавляет источник в Program |
 | **PVS кнопка** | Добавляет источник в Preview |
+| **Mini-Preview** | 160x90 превью видео источника |
 | **CUT** | Мгновенное переключение Preview → Program |
 | **FADE** | Плавное переключение (заглушка) |
-| **Program highlight** | Источник выделен красным в списке |
 
 ### Управление
 
@@ -113,6 +131,13 @@ ndi_remote/
 ├── config.py                # Настройки и темы
 ├── color_utils.py           # Конвертация UYVY → RGB
 ├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
+├── video_accelerator/       # Видеоускоритель
+│   ├── __init__.py          # Фабрика ускорителей
+│   ├── base.py              # Базовый интерфейс
+│   ├── cpu.py               # CPU (NumPy + PIL)
+│   ├── cuda.py              # NVIDIA CUDA
+│   ├── opencl.py            # AMD/Intel/NVIDIA OpenCL
+│   └── detect.py            # Детект железа
 ├── ui/
 │   ├── v_mix_panel.py       # vMix Panel компоненты
 │   └── widgets.py           # Виджеты
@@ -126,7 +151,56 @@ ndi_remote/
 - ndi-python 6.3.2.6 (опционально для LIVE режима)
 - Pillow (для отображения кадров)
 - numpy (для конвертации UYVY → RGB)
+- pycuda (опционально, для NVIDIA GPU ускорения)
+- pyopencl (опционально, для AMD/Intel GPU ускорения)
 - tkinter (встроен в Python)
+
+## Видеоускорение
+
+### Поддерживаемые GPU
+
+| Производитель | Ускоритель | Пакет | Установка |
+|---------------|------------|-------|-----------|
+| NVIDIA | CUDA | `pycuda` | `pip install pycuda` |
+| AMD | OpenCL | `pyopencl` | `pip install pyopencl` |
+| Intel | OpenCL | `pyopencl` | `pip install pyopencl` |
+
+### Приоритет ускорителей
+
+```
+1. CUDA (NVIDIA) — максимальная производительность
+2. OpenCL (AMD/Intel/NVIDIA) — универсальное ускорение
+3. CPU (NumPy + PIL) — fallback для любого CPU
+```
+
+### Автоматический выбор
+
+```bash
+# Автовыбор (по умолчанию)
+python main.py
+
+# Принудительный CPU
+NDI_ACCELERATOR=cpu python main.py
+
+# Принудительный CUDA
+NDI_ACCELERATOR=cuda python main.py
+
+# Принудительный OpenCL
+NDI_ACCELERATOR=opencl python main.py
+```
+
+### Консольный вывод
+
+```
+=== Hardware Detection ===
+OpenCL GPUs: 1 found
+  - AMD: Radeon RX 580
+GPU: No
+CPU: 8 cores
+==========================
+
+VideoAccelerator: Using OpenCL (GPU acceleration via OpenCL)
+```
 
 ## Технические детали
 
@@ -165,6 +239,7 @@ rgb = np.stack([r, g, b], axis=-1)
 - Повторяются для каждого пикселя в паре (4:2:2 subsampling)
 - Формула ITU-R BT.601 для точных цветов
 - Без интерполяции (она искажает цвета)
+- Видеоускоритель автоматически выбирает GPU/CPU
 
 ### Архитектура vMix Panel
 
@@ -177,6 +252,20 @@ rgb = np.stack([r, g, b], axis=-1)
 7. **Dual Monitor** — оба монитора обновляются параллельно
 8. **PGM/PVS Buttons** — выбор сцены для каждого источника
 9. **CUT/FADE** — переключение сцен с управлением потоками
+10. **Video Accelerator** — GPU/CPU ускорение конвертации
+
+### Видеоускоритель архитектура
+
+```python
+from video_accelerator import get_accelerator
+
+# Автоматический выбор
+acc = get_accelerator()  # CUDA → OpenCL → CPU
+
+# Использование
+rgb = acc.convert_yuv_to_rgb(yuv_data, width, height)
+resized = acc.resize(img, width, height)
+```
 
 ### Выбор сцены (PGM/PVS)
 
@@ -188,7 +277,6 @@ def on_source_selected(self, name, as_program=False, as_preview=False):
         self.manager.subscribe(name)
         self._start_program_loop(name)
         
-        # Если Preview пустой — тоже показываем
         if not self.preview_source:
             self.preview_source = name
             self._start_preview_loop(name)
@@ -198,23 +286,25 @@ def on_source_selected(self, name, as_program=False, as_preview=False):
         self.preview_source = name
         self.manager.subscribe(name)
         self._start_preview_loop(name)
-        
-        if not self.program_source:
-            self.program_source = name
-            self._start_program_loop(name)
 ```
 
 ### Переключение сцен (CUT)
 
 ```python
 def on_cut(self):
+    # Останавливаем оба loop'а
+    self._stop_program_loop()
+    self._stop_preview_loop()
+    
     # Program = Preview
     self.program_source = self.preview_source
+    self.manager.subscribe(self.program_source)
     self._start_program_loop(self.program_source)
     
     # Старый Program → Preview
     if old_program:
         self.preview_source = old_program
+        self.manager.subscribe(old_program)
         self._start_preview_loop(old_program)
 ```
 
@@ -254,6 +344,8 @@ ndi.destroy()
 - Windows 10/11
 - Python 3.14+
 - NDI Tools 6.x
+- NVIDIA CUDA 11+ (опционально)
+- AMD/Intel OpenCL 2.0+ (опционально)
 - NDI форматы: BGRA, RGBA, UYVY, RGBX, BGRX
 
 ## Лицензия
