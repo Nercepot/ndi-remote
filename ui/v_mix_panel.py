@@ -4,6 +4,7 @@ NDI Remote Panel — Современный минималистичный ди�
 
 import tkinter as tk
 from tkinter import ttk
+from PIL import Image, ImageTk
 
 
 class ModernColors:
@@ -65,6 +66,13 @@ class ModernMonitor(tk.Canvas):
         self.width = 640
         self.height = 360
         self.frame = None
+        self.video_photo = None
+        self.video_item = None
+        self._placeholder_item = None
+        self._placeholder_text = None
+        
+        # Связываем resize — видео всегда центрируется
+        self.bind("<Configure>", self._on_resize)
         
         # Фон панели
         self.create_rectangle(0, 0, self.width, self.height, fill=ModernColors.BG_PANEL, 
@@ -94,11 +102,36 @@ class ModernMonitor(tk.Canvas):
         self._placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
                         font=("Segoe UI", 14), tags="placeholder")
     
+    def _on_resize(self, event):
+        """При изменении размера окна — пересчитываем позицию и размер видео."""
+        if not hasattr(self, 'video_photo') or self.video_photo is None:
+            return
+        cw, ch = event.width, event.height
+        # Сохраняем соотношение сторон 16:9
+        ratio = 16 / 9
+        if cw / ch > ratio:
+            new_w = int(ch * ratio)
+            new_h = ch
+            x = (cw - new_w) // 2
+            y = 0
+        else:
+            new_w = cw
+            new_h = int(cw / ratio)
+            x = 0
+            y = (ch - new_h) // 2
+        # Удаляем старое изображение
+        if hasattr(self, 'video_item') and self.video_item:
+            self.delete(self.video_item)
+        # Масштабируем и рисуем заново
+        img = self.video_photo
+        scaled = img.resize((new_w, new_h), Image.LANCZOS)
+        self.video_photo = ImageTk.PhotoImage(scaled)
+        self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
+        self.update_idletasks()
+    
     def set_frame(self, img):
         """Устанавливает кадр видео."""
         try:
-            from PIL import Image, ImageTk
-            
             # Проверяем тип кадра
             if not isinstance(img, Image.Image):
                 if hasattr(img, '__array__'):
@@ -111,9 +144,9 @@ class ModernMonitor(tk.Canvas):
                 else:
                     return
             
-            # Удаляем старое видео и плейсхолдер
-            if hasattr(self, 'video_frame'):
-                self.delete(self.video_frame)
+            # Удаляем старое видео (по canvas item ID) и плейсхолдер
+            if hasattr(self, 'video_item'):
+                self.delete(self.video_item)
             if hasattr(self, '_placeholder_item'):
                 self.delete(self._placeholder_item)
             if hasattr(self, '_placeholder_text'):
@@ -132,14 +165,21 @@ class ModernMonitor(tk.Canvas):
                 new_h = min(img.height, max_h)
                 new_w = int(new_h * img_ratio)
             
-            img = img.resize((new_w, new_h))
+            # Если изображение слишком высокое — пересчитываем по max_h
+            if new_h > max_h and new_w > max_w:
+                new_h = max_h
+                new_w = int(new_h * img_ratio)
+            
+            img = img.resize((new_w, new_h), Image.LANCZOS)
             
             # Вычисляем позицию для центрирования
             x = (self.width - new_w) // 2
-            y = 30 + (max_h - new_h) // 2  # 30px отступ сверху для заголовка
+            y = 30 + (max_h - new_h) // 2
             
-            self.video_frame = ImageTk.PhotoImage(img)
-            self.create_image(x, y, image=self.video_frame, tags="video")
+            # Храним PhotoImage отдельно — иначе GC уничтожит его!
+            self.video_photo = ImageTk.PhotoImage(img)
+            # Сохраняем canvas item ID для удаления следующего кадра
+            self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
             
             # Принудительно обновляем canvas
             self.update_idletasks()

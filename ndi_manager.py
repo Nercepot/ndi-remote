@@ -402,27 +402,34 @@ class NDIRecvThread(threading.Thread):
                         width = int(video_frame.xres)
                         height = int(video_frame.yres)
                         fourcc = video_frame.FourCC
-                        data = np.asarray(video_frame.data)
+                        
+                        # Правильная конвертация bytes → numpy array → PIL Image
+                        raw = np.frombuffer(video_frame.data, dtype=np.uint8)
 
                         if fourcc == ndi.FOURCC_VIDEO_TYPE_BGRA:
-                            img = Image.fromarray(np.asarray(data), "RGBA")
+                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBA:
-                            img = Image.fromarray(np.asarray(data), "RGBA")
+                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY:
                             # Конвертация через видеоускоритель
                             if ACCELERATOR:
-                                rgb = ACCELERATOR.convert_yuv_to_rgb(data, width, height)
+                                rgb = ACCELERATOR.convert_yuv_to_rgb(raw, width, height)
                             else:
-                                rgb = uyvy_to_rgb(data, width, height)
+                                rgb = uyvy_to_rgb(raw, width, height)
                             
                             if rgb is not None:
                                 img = Image.fromarray(rgb, "RGB")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBX:
-                            img = Image.fromarray(np.asarray(data), "RGBA")
+                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_BGRX:
-                            img = Image.fromarray(np.asarray(data), "RGBA")
+                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
                         else:
-                            img = Image.fromarray(np.asarray(data))
+                            # Попытка определить каналы
+                            expected_bytes = width * height * 4  # fallback
+                            if len(raw) >= expected_bytes:
+                                img = Image.fromarray(raw[:expected_bytes].reshape((height, width, 4)), "RGBA")
+                            else:
+                                img = Image.frombytes("RGB", (width, height), raw, "raw", "RGB")
 
                         try:
                             self.frame_queue.put(img, block=False)
