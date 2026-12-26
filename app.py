@@ -539,11 +539,19 @@ class NDIRemoteApp:
     def _start_real(self):
         try:
             self.manager.initialize()
-            import time
-            time.sleep(5)
-            sources = self.manager.get_sources()
-            print(f"LIVE: найдено источников={len(sources)}")
             
+            # Ждём 15 секунд для поиска источников (было 5)
+            print("LIVE: Ожидание NDI источников...")
+            for i in range(30):  # 15 секунд (30 * 0.5с)
+                sources = self.manager.get_sources()
+                if sources:
+                    print(f"LIVE: найдено источников={len(sources)}")
+                    break
+                if i % 6 == 0:  # Печатаем каждые 3 секунды
+                    print(f"LIVE: поиск... ({i*0.5}s)")
+                time.sleep(0.5)
+            
+            sources = self.manager.get_sources()
             if sources:
                 # Первый источник идёт в Preview
                 test_name = list(sources.keys())[0]
@@ -566,17 +574,17 @@ class NDIRemoteApp:
                     self.program_monitor.status_indicator.configure(bg=VMixColors.PROGRAM)
                     self._start_program_loop(test_name)
                     
-                    self.status_bar.set_status("LIVE → Preview готов (нажмите CUT)")
+                    self.status_bar.set_status("LIVE -> Preview готов (нажмите CUT)")
                 else:
                     self.manager = DemoNDIManager()
-                    self.status_bar.set_status("NDI не работает → DEMO")
+                    self.status_bar.set_status("NDI не работает -> DEMO")
             else:
                 self.status_bar.set_status("NDI инициализирован, источников нет")
                 
         except Exception as e:
             print(f"LIVE ERROR: {e}")
             self.manager = DemoNDIManager()
-            self.status_bar.set_status(f"Ошибка NDI → DEMO")
+            self.status_bar.set_status(f"Ошибка NDI -> DEMO")
 
     def _ui_update_loop(self):
         sources = self.manager.get_sources()
