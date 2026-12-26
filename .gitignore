@@ -1,25 +1,21 @@
-# Virtual environment
-.venv/
-venv/
-env/
-
-# Python
-__pycache__/
-*.py[cod]
-*.so
-*.egg-info/
-dist/
-build/
-
-# IDE
-.idea/
-.vscode/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Temp files
-*.tmp
-tmp/
-
+﻿app_*.log
+app_*.txt
+app_fix_*.log
+stderr_*.log
+stdout_*.log
+main_output*.log
+err_new.log
+*.png
+di_debug*.py
+test_*.py
+diagnose*.py
+diag_*.py
+debug_*.py
+diagnose_ndi.py
+check_debug_frames.py
+measure_fix*.py
+quick_check.py
+analyze_shot.py
+shot_app_window.py
+verify_display.py
+plugins/com.ndi.remote.sdPlugin/NDIRemoteController.py
