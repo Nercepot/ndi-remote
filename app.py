@@ -171,27 +171,37 @@ class NDIRemoteApp:
         
         old_program = self.program_source
         
+        # Останавливаем оба loop'а ПЕРЕД переключением
+        self._stop_program_loop()
+        self._stop_preview_loop()
+        
         # Program = Preview
         self.program_source = self.preview_source
         self.program_monitor.set_source_name(self.program_source)
         self.program_monitor.status_indicator.configure(bg=VMixColors.PROGRAM)
         
-        # Останавливаем и перезапускаем Program loop
-        self._stop_program_loop()
+        # Подписываемся на новый Program
+        if isinstance(self.manager, RealNDIManager):
+            self.manager.subscribe(self.program_source)
+        
+        # Запускаем Program loop
         self._start_program_loop(self.program_source)
         
         # Старый Program → Preview
         if old_program:
             self.preview_source = old_program
-            if isinstance(self.manager, RealNDIManager):
-                self.manager.subscribe(old_program)
             self.preview_monitor.set_source_name(self.preview_source)
             self.preview_monitor.status_indicator.configure(bg=VMixColors.PREVIEW)
-            self._stop_preview_loop()
+            
+            # Подписываемся на новый Preview
+            if isinstance(self.manager, RealNDIManager):
+                self.manager.subscribe(old_program)
+            
+            # Запускаем Preview loop
             self._start_preview_loop(old_program)
         
         sources = self.manager.get_sources()
-        self.source_list.update_sources(
+        self.source_grid.update_sources(
             sources,
             program_source=self.program_source,
             preview_source=self.preview_source,
