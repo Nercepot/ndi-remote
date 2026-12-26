@@ -203,10 +203,26 @@ class NDIRemoteApp:
                     
                     if msg.get("type") == "streamdeck_event":
                         action = msg.get("action", "")
-                        self._process_streamdeck_action(action, msg.get("data", {}))
+                        button_id = msg.get("button_id", "")
+                        data = msg.get("data", {})
+                        
+                        # Если button_id есть в data, используем его
+                        if not button_id and "button_id" in data:
+                            button_id = data["button_id"]
+                        
+                        self._process_streamdeck_action(action, data, button_id)
                         
                         # Отвечаем OK
                         client_socket.sendall(b"OK\n")
+                    
+                    elif msg.get("type") == "bridge_event":
+                        action = msg.get("action", "")
+                        button_id = msg.get("button_id", "")
+                        
+                        print(f"FIFINE Bridge: {action} (button {button_id})")
+                        self._process_streamdeck_action(action, {}, button_id)
+                        
+                        client_socket.sendall(b'{"status":"ok"}\n')
                 except json.JSONDecodeError:
                     print(f"NDI Remote: Invalid JSON from {addr}")
                 except Exception as e:
@@ -216,9 +232,11 @@ class NDIRemoteApp:
         finally:
             client_socket.close()
 
-    def _process_streamdeck_action(self, action: str, data: dict):
+    def _process_streamdeck_action(self, action: str, data: dict, button_id: str = ""):
         """Обрабатывает действие от Stream Deck с учётом конфигурации."""
-        button_id = data.get("button_id", "")
+        # Используем button_id из аргумента или из data
+        if not button_id:
+            button_id = data.get("button_id", "")
         instance = data.get("instance", 0)
         
         # Получаем конфигурацию кнопки
