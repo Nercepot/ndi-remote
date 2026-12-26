@@ -20,11 +20,26 @@ class OpenCMAccelerator:
         """Инициализация OpenCL."""
         try:
             import pyopencl as cl
-            self._cl = cl
             
-            # Создаем контекст
-            self._ctx = cl.create_some_context()
+            # Автовыбор первой доступной платформы без запроса у пользователя
+            platforms = cl.get_platforms()
+            if not platforms:
+                raise RuntimeError("No OpenCL platforms found")
+            
+            # Используем первую платформу автоматически
+            platform = platforms[0]
+            devices = platform.get_devices(cl.device_type.GPU)
+            if not devices:
+                # Если нет GPU, используем первое доступное устройство
+                devices = platform.get_devices()
+            if not devices:
+                raise RuntimeError("No OpenCL devices found")
+            
+            ctx = cl.Context([devices[0]])
+            self._ctx = ctx
             self._queue = cl.CommandQueue(self._ctx)
+            self._cl = cl
+            self._platform = platform
             
             # Получаем информацию о устройстве
             dev = self._ctx.devices[0]
