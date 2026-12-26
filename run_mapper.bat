@@ -15,5 +15,5 @@ echo   Ctrl+->  -> NEXT
 echo.
 echo Press Ctrl+C to stop
 echo.
-.venv\Scripts\python.exe fifine_mapper.py --debug
+call ".venv\Scripts\python.exe" fifine_mapper.py
 pause

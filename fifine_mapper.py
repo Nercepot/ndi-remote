@@ -120,12 +120,12 @@ class FifineButtonMapper:
         print("FIFINE Button Mapper started")
         print("=" * 50)
         print("Keyboard shortcuts:")
-        print("  Alt+1..4 → PGM 1..4")
-        print("  Alt+5    → CUT")
-        print("  Alt+6..9 → PVS 1..4")
-        print("  Alt+0    → FADE")
-        print("  Ctrl+←   → PREV")
-        print("  Ctrl+→   → NEXT")
+        print("  Alt+1..4 => PGM 1..4")
+        print("  Alt+5    => CUT")
+        print("  Alt+6..9 => PVS 1..4")
+        print("  Alt+0    => FADE")
+        print("  Ctrl+Left => PREV")
+        print("  Ctrl+Right => NEXT")
         print("=" * 50)
         
         # Запускаем listener
