@@ -86,24 +86,75 @@ class ModernMonitor(tk.Canvas):
                         tags="status")
         self.status_indicator = StatusIndicator(self, self._status_item_id)
         
-        # Плейсхолдер для видео
-        self.placeholder = self.create_rectangle(100, 80, 540, 300, fill=ModernColors.BG_BG, 
+        # Плейсхолдер для видео (будет удалён при отображении видео)
+        self._placeholder_item = self.create_rectangle(100, 80, 540, 300, fill=ModernColors.BG_BG, 
                                                 width=0, tags="video")
-        self.placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
+        self._placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
                         font=("Segoe UI", 14), tags="video")
     
     def set_frame(self, img):
         """Устанавливает кадр видео."""
         try:
             from PIL import Image, ImageTk
-            if self.frame:
-                self.delete(self.frame)
             
-            img = img.resize((self.width - 20, self.height - 100))
-            self.frame = ImageTk.PhotoImage(img)
-            self.create_image(100, 80, image=self.frame, tags="video")
+            # Отладка: проверяем тип кадра
+            if not isinstance(img, Image.Image):
+                print(f"Monitor.set_frame: WARNING - img is {type(img)}, not PIL Image!")
+                print(f"Monitor.set_frame: img attributes: {dir(img)[:5]}")
+                # Если это numpy array, конвертируем
+                try:
+                    import numpy as np
+                    if isinstance(img, np.ndarray):
+                        img = Image.fromarray(img)
+                        print(f"Monitor.set_frame: Converted from numpy array to PIL Image")
+                    else:
+                        print(f"Monitor.set_frame: Cannot convert {type(img)} to Image")
+                        return
+                except Exception as e:
+                    print(f"Monitor.set_frame: Conversion error: {e}")
+                    return
+            else:
+                print(f"Monitor.set_frame: PIL Image {img.width}x{img.height} {img.mode}")
+            
+            # Удаляем старое видео и плейсхолдер
+            if hasattr(self, 'video_frame'):
+                self.delete(self.video_frame)
+            if hasattr(self, '_placeholder_item'):
+                self.delete(self._placeholder_item)
+            if hasattr(self, '_placeholder_text'):
+                self.delete(self._placeholder_text)
+            
+            # Масштабируем видео для заполнения области
+            max_w = self.width - 40  # Отступы по бокам
+            max_h = self.height - 80  # Отступы сверху и снизу
+            
+            # Сохраняем соотношение сторон
+            img_ratio = img.width / img.height
+            if img_ratio > 1:  # Горизонтальное
+                new_w = min(img.width, max_w)
+                new_h = int(new_w / img_ratio)
+            else:  # Вертикальное
+                new_h = min(img.height, max_h)
+                new_w = int(new_h * img_ratio)
+            
+            img = img.resize((new_w, new_h))
+            
+            # Вычисляем позицию для центрирования
+            x = (self.width - new_w) // 2
+            y = 60 + (max_h - new_h) // 2  # 60px отступ сверху для заголовка
+            
+            self.video_frame = ImageTk.PhotoImage(img)
+            self.create_image(x, y, image=self.video_frame, tags="video")
+            print(f"Monitor.set_frame: Displayed image at ({x}, {y}) size {new_w}x{new_h}")
+            
+            # Принудительно обновляем canvas
+            self.update_idletasks()
+            self.update()
+            
         except Exception as e:
             print(f"Monitor error: {e}")
+            import traceback
+            traceback.print_exc()
     
     def set_source_name(self, name):
         """Устанавливает имя источника."""
@@ -218,6 +269,12 @@ class ModernSourceGrid(tk.Frame):
         if source_name and source_name in self.buttons:
             btn = self.buttons[source_name]
             btn.configure(bg=ModernColors.BG_PROGRAM, fg=ModernColors.TEXT_WHITE)
+    
+    def update_preview(self, source_name, frame):
+        """Обновляет мини-превью для источника."""
+        # Для простоты — просто обновляем кнопку
+        if source_name and source_name in self.buttons:
+            pass  # Мини-превью можно добавить позже
 
 
 class ModernStatusBar(tk.Frame):
