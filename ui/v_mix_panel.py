@@ -66,15 +66,17 @@ class ModernMonitor(tk.Canvas):
         self.height = 360
         self.frame = None
         
-        # Рисуем фон
+        # Фон панели
         self.create_rectangle(0, 0, self.width, self.height, fill=ModernColors.BG_PANEL, 
                              width=0, tags="bg")
         
-        # Рамка с цветом статуса
+        # Рамка с цветом статуса (4 тонкие полосы по краям, не перекрывает видео)
         color = ModernColors.BG_PROGRAM if mode == "program" else ModernColors.BG_PREVIEW
-        self.create_rectangle(0, 0, self.width, self.height, fill=color, width=0, tags="border")
-        self.create_rectangle(2, 2, self.width-2, self.height-2, fill=ModernColors.BG_PANEL, 
-                             width=0, tags="border")
+        border = 4
+        self.create_rectangle(0, 0, self.width, border, fill=color, width=0, tags="border")       # верх
+        self.create_rectangle(0, self.height - border, self.width, self.height, fill=color, width=0, tags="border")  # низ
+        self.create_rectangle(0, 0, border, self.height, fill=color, width=0, tags="border")       # лево
+        self.create_rectangle(self.width - border, 0, self.width, self.height, fill=color, width=0, tags="border")   # право
         
         # Заголовок
         self.title_text = self.create_text(self.width//2, 25, text=title, fill=ModernColors.TEXT_WHITE, 
@@ -88,33 +90,26 @@ class ModernMonitor(tk.Canvas):
         
         # Плейсхолдер для видео (будет удалён при отображении видео)
         self._placeholder_item = self.create_rectangle(100, 80, 540, 300, fill=ModernColors.BG_BG, 
-                                                width=0, tags="video")
+                                                width=0, tags="placeholder")
         self._placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
-                        font=("Segoe UI", 14), tags="video")
+                        font=("Segoe UI", 14), tags="placeholder")
     
     def set_frame(self, img):
         """Устанавливает кадр видео."""
         try:
             from PIL import Image, ImageTk
             
-            # Отладка: проверяем тип кадра
+            # Проверяем тип кадра
             if not isinstance(img, Image.Image):
-                print(f"Monitor.set_frame: WARNING - img is {type(img)}, not PIL Image!")
-                print(f"Monitor.set_frame: img attributes: {dir(img)[:5]}")
-                # Если это numpy array, конвертируем
-                try:
-                    import numpy as np
-                    if isinstance(img, np.ndarray):
-                        img = Image.fromarray(img)
-                        print(f"Monitor.set_frame: Converted from numpy array to PIL Image")
-                    else:
-                        print(f"Monitor.set_frame: Cannot convert {type(img)} to Image")
+                if hasattr(img, '__array__'):
+                    try:
+                        import numpy as np
+                        if isinstance(img, np.ndarray):
+                            img = Image.fromarray(img)
+                    except Exception:
                         return
-                except Exception as e:
-                    print(f"Monitor.set_frame: Conversion error: {e}")
+                else:
                     return
-            else:
-                print(f"Monitor.set_frame: PIL Image {img.width}x{img.height} {img.mode}")
             
             # Удаляем старое видео и плейсхолдер
             if hasattr(self, 'video_frame'):
@@ -125,8 +120,8 @@ class ModernMonitor(tk.Canvas):
                 self.delete(self._placeholder_text)
             
             # Масштабируем видео для заполнения области
-            max_w = self.width - 40  # Отступы по бокам
-            max_h = self.height - 80  # Отступы сверху и снизу
+            max_w = self.width - 20  # Отступы по бокам
+            max_h = self.height - 60  # Отступы сверху и снизу
             
             # Сохраняем соотношение сторон
             img_ratio = img.width / img.height
@@ -141,11 +136,10 @@ class ModernMonitor(tk.Canvas):
             
             # Вычисляем позицию для центрирования
             x = (self.width - new_w) // 2
-            y = 60 + (max_h - new_h) // 2  # 60px отступ сверху для заголовка
+            y = 30 + (max_h - new_h) // 2  # 30px отступ сверху для заголовка
             
             self.video_frame = ImageTk.PhotoImage(img)
             self.create_image(x, y, image=self.video_frame, tags="video")
-            print(f"Monitor.set_frame: Displayed image at ({x}, {y}) size {new_w}x{new_h}")
             
             # Принудительно обновляем canvas
             self.update_idletasks()
