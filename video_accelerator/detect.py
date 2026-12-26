@@ -7,12 +7,14 @@ import sys
 
 
 def detect_gpu():
-    """Определяет доступные GPU."""
+    """Определяет доступные GPU включая OpenCL."""
     gpu_info = {
         "nvidia": False,
         "amd": False,
         "intel": False,
         "cuda_available": False,
+        "opencl_available": False,
+        "opencl_devices": [],
         "cuda_version": None,
         "gpu_count": 0,
     }
@@ -37,6 +39,42 @@ def detect_gpu():
         print("pycuda not installed — CUDA not available")
     except Exception as e:
         print(f"GPU detection error: {e}")
+    
+    # Проверяем OpenCL (AMD/Intel/NVIDIA)
+    try:
+        import pyopencl as cl
+        
+        platforms = cl.get_platforms()
+        devices = []
+        
+        for platform in platforms:
+            dev_list = platform.get_devices()
+            for dev in dev_list:
+                if dev.type == cl.device_type.GPU:
+                    devices.append({
+                        "platform": platform.name,
+                        "device": dev.name if hasattr(dev, 'name') else str(dev),
+                        "type": "GPU",
+                    })
+                    gpu_info["opencl_available"] = True
+                    gpu_info["opencl_devices"].append(devices[-1])
+                    
+                    # Определяем производителя
+                    if "NVIDIA" in platform.name:
+                        gpu_info["nvidia"] = True
+                    elif "AMD" in platform.name or "Advanced Micro" in platform.name:
+                        gpu_info["amd"] = True
+                    elif "Intel" in platform.name:
+                        gpu_info["intel"] = True
+        
+        if devices:
+            print(f"OpenCL GPUs: {len(devices)} found")
+            for dev in devices:
+                print(f"  - {dev['platform']}: {dev['device']}")
+    except ImportError:
+        print("pyopencl not installed — OpenCL not available")
+    except Exception as e:
+        print(f"OpenCL detection error: {e}")
     
     return gpu_info
 
@@ -107,11 +145,13 @@ def get_accelerator_preference():
     """
     Определяет предпочтительный ускоритель.
     
-    Порядок: CUDA → CPU
+    Порядок: CUDA (NVIDIA) → OpenCL (AMD/Intel/NVIDIA) → CPU
     """
     gpu, cpu = detect_all()
     
     if gpu["cuda_available"]:
         return "cuda"
+    elif gpu["opencl_available"]:
+        return "opencl"
     else:
         return "cpu"

@@ -28,7 +28,7 @@ def get_accelerator(accel_type=None):
         except Exception:
             accel_type = "cpu"
     
-    # CUDA
+    # CUDA (NVIDIA)
     if accel_type == "cuda":
         try:
             from video_accelerator.cuda import get_cuda_accelerator
@@ -37,9 +37,22 @@ def get_accelerator(accel_type=None):
                 print(f"VideoAccelerator: Using {acc.name} ({acc.description})")
                 return acc
             else:
-                print("VideoAccelerator: CUDA not available, fallback to CPU")
+                print("VideoAccelerator: CUDA not available, trying OpenCL")
         except Exception as e:
-            print(f"VideoAccelerator: CUDA error ({e}), fallback to CPU")
+            print(f"VideoAccelerator: CUDA error ({e}), trying OpenCL")
+    
+    # OpenCL (AMD/Intel/NVIDIA)
+    if accel_type in ("opencl", "auto"):
+        try:
+            from video_accelerator.opencl import get_opencl_accelerator
+            acc = get_opencl_accelerator()
+            if acc and acc.is_available():
+                print(f"VideoAccelerator: Using {acc.name} ({acc.description})")
+                return acc
+            else:
+                print("VideoAccelerator: OpenCL not available, fallback to CPU")
+        except Exception as e:
+            print(f"VideoAccelerator: OpenCL error ({e}), fallback to CPU")
     
     # CPU fallback
     if accel_type == "cpu" or True:  # Всегда пробуем CPU
