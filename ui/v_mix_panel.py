@@ -76,8 +76,8 @@ class ModernMonitor(tk.Canvas):
         # Связываем resize — видео всегда центрируется
         self.bind("<Configure>", self._on_resize)
         
-        # Фон панели
-        self.create_rectangle(0, 0, self.width, self.height, fill=ModernColors.BG_PANEL, 
+        # Фон панели (прозрачный для отладки)
+        self.create_rectangle(0, 0, self.width, self.height, fill="", 
                              width=0, tags="bg")
         
         # Рамка с цветом статуса (4 тонкие полосы по краям, не перекрывает видео)
