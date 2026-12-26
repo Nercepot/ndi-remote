@@ -21,36 +21,19 @@ cd D:\python\ndi_remote
 
 ```bash
 cd D:\python\ndi_remote
-.venv\Scripts\python.exe fifine_mapper_v2.py
+.venv\Scripts\python.exe fifine_mapper.py
 ```
 
-### Шаг 3: Отправляйте команды
+### Шаг 3: Используйте клавиатуру
 
-**Вариант A — Python:**
-```python
-import socket, json
-
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.connect(('127.0.0.1', 18673))
-s.sendall(json.dumps({'action': 'cut'}).encode())
-print(s.recv(1024).decode())
-s.close()
+**Горячие клавиши:**
 ```
-
-**Вариант B — Telnet:**
-```bash
-# Установите Telnet Client:
-# Windows Features -> Turn Windows features on or off -> Telnet Client
-
-telnet 127.0.0.1 18673
-{"action":"cut"}
-{"action":"pgm","button_id":"1"}
-```
-
-**Вариант C — PowerShell:**
-```powershell
-$w = New-Object system.Net.Sockets.WebClient
-$w.UploadString('127.0.0.1:18673', '{"action":"cut"}')
+L-Alt+1-4  → PGM 1-4 (источники в Program)
+L-Alt+5    → CUT (мгновенное переключение)
+L-Alt+6-9  → PVS 1-4 (источники в Preview)
+L-Alt+0    → FADE (плавное переключение)
+Ctrl+←     → PREV (пред. источник)
+Ctrl+→     → NEXT (след. источник)
 ```
 
 ## Доступные команды

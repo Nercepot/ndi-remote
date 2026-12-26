@@ -11,7 +11,7 @@ echo    NDI Broadcast Panel (vMix Style)
 echo ============================================================
 echo.
 echo    1. Run NDI Panel (main app)
-echo    2. Run FIFINE Mapper v2 (TCP socket)
+echo    2. Run FIFINE Mapper v2 (L-Alt+1-9 hotkeys)
 echo    3. Run Both (Panel + Mapper)
 echo    4. Test Video Accelerator
 echo    5. Test FIFINE Controller

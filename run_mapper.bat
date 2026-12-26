@@ -6,10 +6,10 @@ echo FIFINE D6 Button Mapper
 echo ========================================
 echo.
 echo Keyboard shortcuts:
-echo   Alt+1..4 -> PGM 1..4
-echo   Alt+5    -> CUT
-echo   Alt+6..9 -> PVS 1..4
-echo   Alt+0    -> FADE
+echo   L-Alt+1..4 -> PGM 1..4
+echo   L-Alt+5    -> CUT
+echo   L-Alt+6..9 -> PVS 1..4
+echo   L-Alt+0    -> FADE
 echo   Ctrl+<-  -> PREV
 echo   Ctrl+->  -> NEXT
 echo.

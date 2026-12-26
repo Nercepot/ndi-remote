@@ -10,6 +10,14 @@ import json
 import os
 from config import Theme, get_mode, check_dependencies
 from ndi_manager import DemoNDIManager, RealNDIManager, ACCELERATOR
+from metrics import (
+    get_metrics,
+    update_metrics,
+    record_frame_metrics,
+    record_error_metrics,
+    set_gpu_metrics,
+    start_metrics_server,
+)
 from fifine_controller import get_fifine_controller
 from ui.v_mix_panel import (
     VMixMonitor,
@@ -52,6 +60,12 @@ class NDIRemoteApp:
         
         # TCP server для Stream Deck плагина
         self._start_tcp_server()
+        
+        # Запускаем сервер метрик
+        self.metrics_server = start_metrics_server()
+        
+        # Устанавливаем GPU метрики
+        set_gpu_metrics(ACCELERATOR)
         
         # Загружаем конфигурацию Fifine D6
         self.d6_config = self._load_d6_config()
@@ -386,6 +400,14 @@ class NDIRemoteApp:
         
         self.source_grid.set_program_highlight(self.program_source)
         sources = self.manager.get_sources()
+        
+        # Обновляем метрики
+        update_metrics(
+            ndi_sources=sources,
+            program_source=self.program_source,
+            preview_source=self.preview_source,
+        )
+        
         self.source_grid.update_sources(
             sources,
             program_source=self.program_source,
@@ -489,6 +511,7 @@ class NDIRemoteApp:
             frame = self.manager.get_frame(source_name)
             if frame:
                 self.program_monitor.set_frame(frame)
+                record_frame_metrics()
             self._program_frame_id = self.root.after(33, update)
         update()
 
@@ -497,6 +520,7 @@ class NDIRemoteApp:
             frame = self.manager.get_frame(source_name)
             if frame:
                 self.preview_monitor.set_frame(frame)
+                record_frame_metrics()
             self._preview_frame_id = self.root.after(33, update)
         update()
 

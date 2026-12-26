@@ -95,7 +95,7 @@ class FifineButtonMapper:
     
     def _build_key_map(self):
         """Строит маппинг клавиш на кнопки."""
-        # Маппинг по умолчанию
+        # Маппинг клавиш — используем L-Alt вместо Alt
         key_actions = {
             (keyboard.Key.alt_l, keyboard.KeyCode(char='1')): "pgm1",
             (keyboard.Key.alt_l, keyboard.KeyCode(char='2')): "pgm2",
@@ -120,11 +120,11 @@ class FifineButtonMapper:
         print("FIFINE Button Mapper started")
         print("=" * 50)
         print("Keyboard shortcuts:")
-        print("  Alt+1..4 => PGM 1..4")
-        print("  Alt+5    => CUT")
-        print("  Alt+6..9 => PVS 1..4")
-        print("  Alt+0    => FADE")
-        print("  Ctrl+Left => PREV")
+        print("  L-Alt+1..4 => PGM 1..4")
+        print("  L-Alt+5    => CUT")
+        print("  L-Alt+6..9 => PVS 1..4")
+        print("  L-Alt+0    => FADE")
+        print("  Ctrl+Left  => PREV")
         print("  Ctrl+Right => NEXT")
         print("=" * 50)
         
