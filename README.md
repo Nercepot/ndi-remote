@@ -13,6 +13,8 @@
 - 📡 **Горизонтальная сетка** — источники с мини-превью в реальном времени
 - 🎬 **Первый источник в Preview** — автоматически при запуске
 - ⚙️ **Автоматическое переключение** LIVE/DEMO режимов
+- 📊 **HTTP-мониторинг** — `/health`, `/metrics`, `/issues`, `/log` на порту 18680
+- 🖼️ **Адаптивный рендер** — видео и рамка мониторов подстраиваются под размер окна
 
 ## Режимы работы
 
@@ -85,6 +87,24 @@ python test_accelerator.py
 ```powershell
 cd D:\python\ndi_remote
 .venv\Scripts\python.exe main.py
+```
+
+## HTTP-мониторинг
+
+Встроенный HTTP-сервер (порт **18680**) для контроля состояния приложения:
+
+| Эндпоинт | Описание |
+|----------|----------|
+| `GET /health` | Здоровье системы: `{"status": "ok", "uptime": ...}` |
+| `GET /metrics` | Все метрики: FPS, источники, GPU, диск, аптайм |
+| `GET /issues` | Проблемы и рекомендации (ошибки, предупреждения) |
+| `GET /log?lines=50` | Последние строки логов |
+
+Пример проверки:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:18680/health -UseBasicParsing
+curl http://127.0.0.1:18680/metrics
 ```
 
 ## Интерфейс vMix
@@ -313,7 +333,7 @@ NDI Remote: CUT
 
 ```
 ndi_remote/
-├── main.py                  # Точка входа
+├── main.py                  # Точка входа (глобальный перехватчик исключений)
 ├── app.py                   # vMix Panel приложение
 ├── config.py                # Настройки и темы
 ├── config_d6.json           # FIFINE D6 кнопка конфигурация
@@ -321,19 +341,23 @@ ndi_remote/
 ├── edit_d6_config.bat       # Лаунчер редактора
 ├── color_utils.py           # Конвертация UYVY → RGB
 ├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
-├── fifine_controller.py     # FIFINE D6 контроллер
+├── metrics.py               # HTTP-мониторинг (порт 18680)
+├── fifine_controller.py     # FIFINE D6 контроллер (TCP-сервер, порт 18672)
 ├── fifine_mapper.py         # pynput mapper (требует GUI)
 ├── fifine_mapper_v2.py      # TCP socket mapper
 ├── fifine_bridge.py         # Фоновый bridge сервис
-├── fifine_bridge.log        # Логи bridge
+├── agent_report.py          # Агрегированный отчёт
+├── ai_operator.py           # AI-оператор сессии
+├── shot_app_window.py       # Скриншот окна приложения (для отладки UI)
 ├── test_accelerator.py      # Тест видеоускорителя
+├── run.bat / run_mapper.bat # Быстрый запуск
 ├── FIFINE_CONTROL.md        # Инструкция FIFINE D6
 ├── video_accelerator/       # Видеоускоритель
 │   ├── __init__.py          # Фабрика ускорителей
 │   ├── base.py              # Базовый интерфейс
 │   ├── cpu.py               # CPU (NumPy + PIL)
 │   ├── cuda.py              # NVIDIA CUDA
-│   ├── opencl.py            # AMD/Intel/NVIDIA OpenCL
+│   ├── opencl.py            # AMD/Intel/NVIDIA OpenCL (UYVY→RGB ядро)
 │   └── detect.py            # Детект железа
 ├── plugins/
 │   └── com.ndi.remote.sdPlugin/  # Stream Deck плагин
@@ -342,11 +366,16 @@ ndi_remote/
 │       ├── index_pi.html    # PropertyInspector
 │       └── static/images/   # Иконки
 ├── ui/
-│   ├── v_mix_panel.py       # vMix Panel компоненты
+│   ├── v_mix_panel.py       # vMix Panel компоненты (мониторы, тулбар)
+│   ├── broadcast_panel.py   # Панель вещания
+│   ├── obs_design.py        # OBS-стили
+│   ├── panels.py            # Панели
 │   └── widgets.py           # Виджеты
 ├── requirements.txt         # Зависимости
 └── README.md                # Документация
 ```
+
+> В корне также есть вспомогательные скрипты диагностики (`test_*.py`, `diag_*.py`, `check_*.py`, `debug_*.py`) — они не входят в основной поток приложения.
 
 ## Зависимости
 
@@ -432,7 +461,12 @@ python test_accelerator.py
 **pycuda на Python 3.14:**
 - Ошибка: `module 'pycuda.driver' has no attribute 'device_count'`
 - Причина: pycuda 2026.1 несовместима с Python 3.14
-- Решение: Используйте OpenCL вместо CUDA
+- Решение: Используйте OpenCL вместо CUDA (проверено: RTX 3070 Ti, ~40 fps)
+
+**Нюансы NDI:**
+- `FRAME_TYPE_NONE` — штатное состояние простоя, не ошибка
+- `video_frame.data` — валиден только до `recv_free_video_v2`; всегда делайте `np.ascontiguousarray(...)` перед конвертацией
+- Stride кадра нужно учитывать (`np.ascontiguousarray` решает проблему)
 
 ### Консольный вывод
 
@@ -499,16 +533,16 @@ rgb = np.stack([r, g, b], axis=-1)
 
 1. **Finder Thread** — фоновый поиск NDI источников
 2. **Receiver** — создаётся через `ndi.recv_create_v3(settings)`
-3. **Recv Thread** — фоновый захват кадров (~30 fps)
-4. **Frame Queue** — очередь кадров с maxsize=5
-5. **Program Loop** — отдельный after() цикл для Program монитора
-6. **Preview Loop** — отдельный after() цикл для Preview монитора
-7. **Dual Monitor** — оба монитора обновляются параллельно
-8. **PGM/PVS Buttons** — выбор сцены для каждого источника
-9. **CUT/FADE** — переключение сцен с управлением потоками
-10. **Video Accelerator** — GPU/CPU ускорение конвертации
+3. **Recv Thread** — фоновый захват кадров (~40 fps), без авто-рестарта зомби-потоков
+4. **Frame Cache** — `get_frame()` отдаёт свежий кадр из `_last_frames`-кэша (приоритет над очередью, чтобы Program и Preview не отставали друг от друга)
+5. **UI Updates** — кадры доставляются в Tkinter-поток через `root.after` (потокобезопасно)
+6. **Dual Monitor** — оба монитора (Program/Preview) обновляются параллельно
+7. **PGM/PVS Buttons** — выбор сцены для каждого источника
+8. **CUT/FADE** — переключение сцен с управлением потоками
+9. **Video Accelerator** — GPU/CPU ускорение конвертации (OpenCL-ядро UYVY→RGB проверено бит-в-бит против CPU)
+10. **Адаптивный рендер** — `_draw_chrome()` перерисовывает рамку/заголовок/плейсхолдер под текущий размер, `_draw_video()` масштабирует видео по правилу «contain» с отступами; `create_image(anchor="nw")` — координаты трактуются как левый верхний угол
 11. **TCP Server** — порт 18672 для Stream Deck плагина
-12. **FIFINE D6 Controller** — USB/HID контроллер (Stream Deck plugin)
+12. **HTTP-мониторинг** — порт 18680 (`metrics.py`)
 
 ### Видеоускоритель архитектура
 
@@ -603,6 +637,16 @@ ndi.destroy()
 - NVIDIA CUDA 11+ (опционально)
 - AMD/Intel OpenCL 2.0+ (опционально)
 - NDI форматы: BGRA, RGBA, UYVY, RGBX, BGRX
+
+## История исправлений
+
+### 27.12.2026
+- **Исправлено:** видео отображалось в ~1/2 размера в левом верхнем углу — `create_image()` трактует координаты как центр изображения; добавлен `anchor="nw"`
+- **Исправлено:** рамка/заголовок/плейсхолдер «Нет сигнала» рисовались один раз в фиксированных координатах 640x360 — добавлен `_draw_chrome()`, перерисовка при каждом `<Configure>`
+- **Исправлено:** OpenCL-ядро UYVY→RGB переписано, результат совпадает с CPU бит-в-бит; учтён stride кадра
+- **Исправлено:** зомби-рестарт потоков приёма убран; `FRAME_TYPE_NONE` — штатное состояние простоя
+- **Добавлено:** HTTP-мониторинг (`metrics.py`, порт 18680)
+- **Добавлено:** глобальный `sys.excepthook` в `main.py` — необработанные исключения пишутся в stderr
 
 ## Лицензия
 
