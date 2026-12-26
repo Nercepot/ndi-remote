@@ -189,8 +189,14 @@ class ModernMonitor(tk.Canvas):
             self.update_idletasks()
             self.update()
             
+            # Debug: выводим информацию о кадре (в stderr чтобы не мешало)
+            import sys
+            print(f"FRAME: {self.mode} img={img.width}x{img.height} mode={img.mode} "
+                  f"displayed={new_w}x{new_h}@({x},{y}) canvas={self.width}x{self.height}", 
+                  file=sys.stderr, flush=True)
+            
         except Exception as e:
-            print(f"Monitor error: {e}")
+            print(f"Monitor error: {e}", file=sys.stderr, flush=True)
             import traceback
             traceback.print_exc()
     

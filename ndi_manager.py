@@ -160,6 +160,7 @@ class RealNDIManager:
         self.running = False
         self._recv_threads = {}
         self._frame_queues = {}
+        self._last_frames = {}  # Кэш последнего кадра
 
     def initialize(self):
         """Инициализирует NDI."""
@@ -284,14 +285,15 @@ class RealNDIManager:
         self._recv_threads.pop(source_name, None)
 
     def get_frame(self, source_name, timeout=0.01):
-        """Возвращает последний кадр из очереди."""
+        """Возвращает последний кадр из очереди или кэша."""
         q = self._frame_queues.get(source_name)
-        if not q:
-            return None
-        try:
-            return q.get(block=False)
-        except queue.Empty:
-            return None
+        if q:
+            try:
+                return q.get(block=False)
+            except queue.Empty:
+                pass
+        # Если очередь пуста — возвращаем кэшированный кадр
+        return self._last_frames.get(source_name)
 
     def update_source_info(self, source_info):
         """Обновляет информацию об источнике."""
@@ -435,6 +437,9 @@ class NDIRecvThread(threading.Thread):
                             self.frame_queue.put(img, block=False)
                         except queue.Full:
                             pass
+                        
+                        # Кэшируем последний кадр
+                        self.manager._last_frames[self.source_name] = img
 
                     except Exception as e2:
                         if self._count % 30 == 0:
@@ -449,8 +454,20 @@ class NDIRecvThread(threading.Thread):
 
             except Exception as e:
                 print(f"NDIRecvThread[{self.source_name}] error: {e}")
+                import traceback
+                traceback.print_exc()
                 if not self.running:
                     break
-                time.sleep(0.05)
+                time.sleep(0.1)
 
         print(f"NDIRecvThread[{self.source_name}] stopped")
+        
+        # Автоматический рестарт если поток упал не по нашей воле
+        if not self.running and hasattr(self, 'recv') and self.recv:
+            try:
+                import threading
+                new_thread = NDIRecvThread(self.recv, self.source_name, self.frame_queue, self.manager)
+                new_thread.start()
+                print(f"NDIRecvThread[{self.source_name}] auto-restarted")
+            except Exception as e:
+                print(f"NDIRecvThread[{self.source_name}] restart failed: {e}")
