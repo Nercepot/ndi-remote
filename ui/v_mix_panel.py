@@ -103,9 +103,6 @@ class ModernMonitor(tk.Canvas):
                                                 width=0, tags="placeholder")
         self._placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
                         font=("Segoe UI", 14), tags="placeholder")
-        
-        # TEST: красный прямоугольник для проверки canvas
-        self.create_rectangle(100, 50, 200, 150, fill="red", tags="test_red")
     
     def _on_resize(self, event):
         """При изменении размера окна — пересчитываем позицию и размер видео."""
@@ -127,9 +124,8 @@ class ModernMonitor(tk.Canvas):
         # Удаляем старое изображение
         if hasattr(self, 'video_item') and self.video_item:
             self.delete(self.video_item)
-        # Масштабируем оригинал PIL и рисуем заново
-        img = self.video_pil
-        scaled = img.resize((new_w, new_h), Image.LANCZOS)
+        # Масштабируем ОРИГИНАЛ PIL и рисуем заново
+        scaled = self.video_pil.resize((new_w, new_h), Image.LANCZOS)
         self.video_photo = ImageTk.PhotoImage(scaled)
         self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
         self.update_idletasks()
@@ -158,6 +154,9 @@ class ModernMonitor(tk.Canvas):
             if hasattr(self, '_placeholder_text'):
                 self.delete(self._placeholder_text)
             
+            # Сохраняем ОРИГИНАЛ для ресайза при изменении окна
+            original = img
+            
             # Масштабируем видео для заполнения области
             max_w = self.width - 20  # Отступы по бокам
             max_h = self.height - 60  # Отступы сверху и снизу
@@ -182,25 +181,15 @@ class ModernMonitor(tk.Canvas):
             x = (self.width - new_w) // 2
             y = 30 + (max_h - new_h) // 2
             
-            # Храним PhotoImage отдельно — иначе GC уничтожит его!
-            # И оригинал PIL для ресайза при изменении окна
-            self.video_pil = img
+            # Храним оригинал PIL для ресайза — иначе при изменении окна 
+            # будет повторно масштабироваться уже уменьшенное изображение
+            self.video_pil = original
             self.video_photo = ImageTk.PhotoImage(img)
             # Сохраняем canvas item ID для удаления следующего кадра
             self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
             
-            # TEST: Нарисуем красный прямоугольник поверх видео для отладки
-            self.create_rectangle(x, y, x + new_w, y + new_h, outline="red", width=2, tags="debug_box")
-            
             # Принудительно обновляем canvas
             self.update_idletasks()
-            self.update()
-            
-            # Debug: выводим информацию о кадре (в stderr чтобы не мешало)
-            import sys
-            print(f"FRAME: {self.mode} img={img.width}x{img.height} mode={img.mode} "
-                  f"displayed={new_w}x{new_h}@({x},{y}) canvas={self.width}x{self.height}", 
-                  file=sys.stderr, flush=True)
             
         except Exception as e:
             print(f"Monitor error: {e}", file=sys.stderr, flush=True)
