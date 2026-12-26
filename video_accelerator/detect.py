@@ -2,6 +2,7 @@
 Детектор железа — определяет доступные GPU и CPU.
 """
 
+import os
 import platform
 import sys
 
@@ -89,7 +90,11 @@ def detect_cpu():
     
     try:
         cpu_info["model"] = platform.processor() or "Unknown"
-        cpu_info["cores"] = platform.cpu_count() or 0
+        # Python 3.14+ использует os.cpu_count() вместо platform.cpu_count()
+        try:
+            cpu_info["cores"] = os.cpu_count() or 0
+        except AttributeError:
+            cpu_info["cores"] = platform.cpu_count() or 0
         
         # Проверяем SIMD
         if sys.platform == "win32":

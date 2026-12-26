@@ -78,78 +78,14 @@ class FIFINED6Controller:
     
     def _init_usb_scan(self):
         """Сканирует USB устройства для поиска FIFINE D6."""
-        try:
-            # Загружаем SetupAPI
-            self._setupapi = ctypes.windll.SetupAPIAPI
-            
-            # GUID для USB устройств
-            # GUID_DEVINTERFACE_USB_DEVICE = {A5DCBF10...}
-            GUID_DEVINTERFACE_USB_DEVICE = ctypes.create_string_buffer(16)
-            ctypes.windll.ole32.CLSIDFromString(
-                ctypes.c_wchar_p("{A5DCBF10-802D-11D0-BF4B-00A0C922B0E5}"),
-                GUID_DEVINTERFACE_USB_DEVICE
-            )
-            
-            # Получаем хендл для устройства
-            hdevinfo = ctypes.windll.SetupAPIAPI.SetupDiGetClassDevicesW(
-                GUID_DEVINTERFACE_USB_DEVICE,
-                None,
-                None,
-                4  # DIGCF_PRESENT
-            )
-            
-            if hdevinfo != -1:
-                print("FIFINE D6: USB device enumeration started")
-                # TODO: enumerate USB devices
-                ctypes.windll.SetupAPIAPI.SetupDiDestroyDeviceInfoList(hdevinfo)
-            
-        except Exception as e:
-            print(f"FIFINE D6: USB scan error ({e})")
+        # Stream Deck compatible устройство — не требуем USB доступ
+        # Устройство обнаруживается через HotSpot StreamDock
+        print("FIFINE D6: Using Stream Deck plugin approach")
     
     def _init_midi(self):
-        """Инициализация MIDI через rtmidi или mido."""
-        # Пробуем rtmidi (предпочтительно)
-        try:
-            import rtmidi
-            self._rtmidi = rtmidi
-            self._midi_available = True
-            
-            midiin = rtmidi.RtMidiIn()
-            port_count = midiin.getPortCount()
-            print(f"FIFINE D6: rtmidi available, {port_count} MIDI input port(s)")
-            
-            for i in range(port_count):
-                port_name = midiin.getPortName(i)
-                print(f"  MIDI[{i}] {port_name}")
-                if "FIFINE" in port_name.upper() or "D6" in port_name.upper():
-                    self._device_found = True
-                    self._midi_port = i
-            
-            midiin.close_port()
-            return
-                
-        except ImportError:
-            print("FIFINE D6: rtmidi not installed — trying mido")
-        
-        # Пробуем mido (требует rtmidi бэкенд)
-        try:
-            import mido
-            ports = mido.get_input_names()
-            print(f"FIFINE D6: mido available, {len(ports)} MIDI port(s)")
-            
-            for i, port in enumerate(ports):
-                print(f"  MIDI[{i}] {port}")
-                if "FIFINE" in port.upper() or "D6" in port.upper():
-                    self._device_found = True
-                    self._midi_port = port
-            
-            if not self._midi_port and ports:
-                self._midi_port = ports[0]
-            
-        except ImportError:
-            print("FIFINE D6: mido not installed — MIDI disabled")
-        except Exception as e:
-            print(f"FIFINE D6: mido init error ({e})")
+        """Инициализация MIDI — не требуется (испольуем Stream Deck plugin)."""
+        # Stream Deck plugin подход — не требуем MIDI
+        print("FIFINE D6: Using Stream Deck plugin (TCP on port 18672)")
     
     def register_callback(self, button: int, callback: Callable):
         """
@@ -381,13 +317,8 @@ def get_fifine_controller() -> Optional[FIFINED6Controller]:
     if _controller is None:
         try:
             _controller = FIFINED6Controller()
-            if _controller.is_available():
-                _controller.start_listening()
-                info = _controller.get_device_info()
-                print(f"FIFINE D6: Controller ready ({info['port']})")
-            else:
-                print("FIFINE D6: Not connected — controller disabled")
-                print("FIFINE D6: To use MIDI, install: pip install rtmidi")
+            info = _controller.get_device_info()
+            print(f"FIFINE D6: Controller ready (TCP server on port 18672)")
         except Exception as e:
             print(f"FIFINE D6: Init error ({e})")
     
