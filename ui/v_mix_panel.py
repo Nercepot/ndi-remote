@@ -73,62 +73,88 @@ class ModernMonitor(tk.Canvas):
         self._placeholder_item = None
         self._placeholder_text = None
         
-        # Связываем resize — видео всегда центрируется
+        # Связываем resize — видео и рамка всегда подстраиваются под размер
         self.bind("<Configure>", self._on_resize)
         
+        self._source_name = None
+        self.status_color = (ModernColors.BG_PROGRAM if mode == "program"
+                             else ModernColors.BG_PREVIEW)
+        self._draw_chrome()
+    
+    def _draw_chrome(self):
+        """Перерисовывает рамку, заголовок, статус и плейсхолдер под текущий размер."""
+        for tag in ("bg", "border", "title", "status", "placeholder", "source_name"):
+            self.delete(tag)
+        w, h = self.width, self.height
+        if w <= 0 or h <= 0:
+            return
+        color = self.status_color
+        
         # Фон панели (прозрачный для отладки)
-        self.create_rectangle(0, 0, self.width, self.height, fill="", 
-                             width=0, tags="bg")
+        self.create_rectangle(0, 0, w, h, fill="", width=0, tags="bg")
         
         # Рамка с цветом статуса (4 тонкие полосы по краям, не перекрывает видео)
-        color = ModernColors.BG_PROGRAM if mode == "program" else ModernColors.BG_PREVIEW
         border = 4
-        self.create_rectangle(0, 0, self.width, border, fill=color, width=0, tags="border")       # верх
-        self.create_rectangle(0, self.height - border, self.width, self.height, fill=color, width=0, tags="border")  # низ
-        self.create_rectangle(0, 0, border, self.height, fill=color, width=0, tags="border")       # лево
-        self.create_rectangle(self.width - border, 0, self.width, self.height, fill=color, width=0, tags="border")   # право
+        self.create_rectangle(0, 0, w, border, fill=color, width=0, tags="border")       # верх
+        self.create_rectangle(0, h - border, w, h, fill=color, width=0, tags="border")  # низ
+        self.create_rectangle(0, 0, border, h, fill=color, width=0, tags="border")       # лево
+        self.create_rectangle(w - border, 0, w, h, fill=color, width=0, tags="border")   # право
         
         # Заголовок
-        self.title_text = self.create_text(self.width//2, 25, text=title, fill=ModernColors.TEXT_WHITE, 
+        self.title_text = self.create_text(w // 2, 25, text=self.title, fill=ModernColors.TEXT_WHITE,
                         font=("Segoe UI", 12, "bold"), tags="title")
         
         # Индикатор статуса (как oval item)
-        self.status_color = color
-        self._status_item_id = self.create_oval(self.width - 40, 15, self.width - 20, 35, fill=color, 
+        self._status_item_id = self.create_oval(w - 40, 15, w - 20, 35, fill=color,
                         tags="status")
         self.status_indicator = StatusIndicator(self, self._status_item_id)
         
-        # Плейсхолдер для видео (будет удалён при отображении видео)
-        self._placeholder_item = self.create_rectangle(100, 80, 540, 300, fill=ModernColors.BG_BG, 
-                                                width=0, tags="placeholder")
-        self._placeholder_text = self.create_text(320, 200, text="Нет сигнала", fill=ModernColors.TEXT_MUTED, 
-                        font=("Segoe UI", 14), tags="placeholder")
+        # Плейсхолдер "Нет сигнала" — только если видео ещё не показано
+        if self.video_pil is None:
+            px0, py0 = int(w * 0.15), 80
+            px1, py1 = int(w * 0.85), max(h - 40, py0 + 10)
+            self._placeholder_item = self.create_rectangle(px0, py0, px1, py1,
+                                    fill=ModernColors.BG_BG, width=0, tags="placeholder")
+            self._placeholder_text = self.create_text(w // 2, (py0 + py1) // 2,
+                                    text="Нет сигнала", fill=ModernColors.TEXT_MUTED,
+                                    font=("Segoe UI", 14), tags="placeholder")
+        
+        # Имя источника (если задано)
+        if getattr(self, '_source_name', None):
+            self.source_name_text = self.create_text(w // 2, h - 30,
+                                    text=self._source_name.split('.')[-1],
+                                    fill=ModernColors.TEXT_GRAY, font=("Segoe UI", 10),
+                                    tags="source_name")
     
     def _on_resize(self, event):
-        """При изменении размера окна — пересчитываем позицию и размер видео."""
-        if not hasattr(self, 'video_pil') or self.video_pil is None:
+        """При изменении размера окна — пересчитываем рамку, плейсхолдер и видео."""
+        self.width = event.width
+        self.height = event.height
+        self._draw_chrome()
+        if self.video_pil is not None:
+            self._draw_video()
+
+    def _draw_video(self):
+        """Масштабирует оригинальный PIL-кадр и рисует его по центру канваса."""
+        if self.video_pil is None or self.width <= 0 or self.height <= 0:
             return
-        cw, ch = event.width, event.height
-        # Сохраняем соотношение сторон 16:9
-        ratio = 16 / 9
-        if cw / ch > ratio:
-            new_w = int(ch * ratio)
-            new_h = ch
-            x = (cw - new_w) // 2
-            y = 0
-        else:
-            new_w = cw
-            new_h = int(cw / ratio)
-            x = 0
-            y = (ch - new_h) // 2
         # Удаляем старое изображение
-        if hasattr(self, 'video_item') and self.video_item:
+        if getattr(self, 'video_item', None):
             self.delete(self.video_item)
-        # Масштабируем ОРИГИНАЛ PIL и рисуем заново
+        # Вписываем кадр в актуальный размер канваса (contain, с полями под заголовок)
+        avail_w = max(self.width - 16, 1)
+        avail_h = max(self.height - 60, 1)
+        iw, ih = self.video_pil.size
+        scale = min(avail_w / iw, avail_h / ih)
+        new_w = max(int(iw * scale), 1)
+        new_h = max(int(ih * scale), 1)
+        x = (self.width - new_w) // 2
+        y = 40 + (avail_h - new_h) // 2
         scaled = self.video_pil.resize((new_w, new_h), Image.LANCZOS)
         self.video_photo = ImageTk.PhotoImage(scaled)
-        self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
-        self.update_idletasks()
+        # anchor="nw" — координаты (x, y) трактуются как левый верхний угол
+        self.video_item = self.create_image(x, y, image=self.video_photo,
+                                            tags="video", anchor="nw")
     
     def set_frame(self, img):
         """Устанавливает кадр видео."""
@@ -154,39 +180,11 @@ class ModernMonitor(tk.Canvas):
             if hasattr(self, '_placeholder_text'):
                 self.delete(self._placeholder_text)
             
-            # Сохраняем ОРИГИНАЛ для ресайза при изменении окна
+            # Храним оригинал PIL — он масштабируется под актуальный размер
+            # канваса в _draw_video (и при ресайзе окна, и при каждом кадре)
             original = img
-            
-            # Масштабируем видео для заполнения области
-            max_w = self.width - 20  # Отступы по бокам
-            max_h = self.height - 60  # Отступы сверху и снизу
-            
-            # Сохраняем соотношение сторон
-            img_ratio = img.width / img.height
-            if img_ratio > 1:  # Горизонтальное
-                new_w = min(img.width, max_w)
-                new_h = int(new_w / img_ratio)
-            else:  # Вертикальное
-                new_h = min(img.height, max_h)
-                new_w = int(new_h * img_ratio)
-            
-            # Если изображение слишком высокое — пересчитываем по max_h
-            if new_h > max_h and new_w > max_w:
-                new_h = max_h
-                new_w = int(new_h * img_ratio)
-            
-            img = img.resize((new_w, new_h), Image.LANCZOS)
-            
-            # Вычисляем позицию для центрирования
-            x = (self.width - new_w) // 2
-            y = 30 + (max_h - new_h) // 2
-            
-            # Храним оригинал PIL для ресайза — иначе при изменении окна 
-            # будет повторно масштабироваться уже уменьшенное изображение
             self.video_pil = original
-            self.video_photo = ImageTk.PhotoImage(img)
-            # Сохраняем canvas item ID для удаления следующего кадра
-            self.video_item = self.create_image(x, y, image=self.video_photo, tags="video")
+            self._draw_video()
             
             # Принудительно обновляем canvas
             self.update_idletasks()
@@ -198,12 +196,14 @@ class ModernMonitor(tk.Canvas):
     
     def set_source_name(self, name):
         """Устанавливает имя источника."""
-        if name:
-            if hasattr(self, 'source_name_text'):
-                self.delete(self.source_name_text)
-            self.source_name_text = self.create_text(self.width//2, self.height - 30, text=name.split('.')[-1], 
-                           fill=ModernColors.TEXT_GRAY, font=("Segoe UI", 10), 
-                           tags="source_name")
+        self._source_name = name
+        if getattr(self, 'source_name_text', None):
+            self.delete(self.source_name_text)
+            self.source_name_text = None
+        if name and self.width > 0 and self.height > 0:
+            self.source_name_text = self.create_text(self.width // 2, self.height - 30,
+                                   text=name.split('.')[-1], fill=ModernColors.TEXT_GRAY,
+                                   font=("Segoe UI", 10), tags="source_name")
 
 
 class ModernToolbar(tk.Frame):

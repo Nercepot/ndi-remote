@@ -131,7 +131,8 @@ class NDIRemoteApp:
         def on_fifine_pgm():
             sources = self.manager.get_sources()
             if sources:
-                first = sources[0].source_name
+                names = list(sources.keys()) if isinstance(sources, dict) else [s.source_name for s in sources]
+                first = names[0]
                 self._on_source_selected(first, as_program=True)
                 self.status_bar.set_status(f"FIFINE PGM: {first.split('.')[-1]}")
         self.fifine.register_callback(62, on_fifine_pgm)
@@ -139,13 +140,12 @@ class NDIRemoteApp:
         # BTN4 (note 63) → PVS (добавить источник в Preview)
         def on_fifine_pvs():
             sources = self.manager.get_sources()
-            if sources:
-                # Находим неактивный источник
-                for src in sources:
-                    if src.source_name != self.program_source:
-                        self._on_source_selected(src.source_name, as_preview=True)
-                        self.status_bar.set_status(f"FIFINE PVS: {src.source_name.split('.')[-1]}")
-                        return
+            names = list(sources.keys()) if isinstance(sources, dict) else [s.source_name for s in sources]
+            for name in names:
+                if name != self.program_source:
+                    self._on_source_selected(name, as_preview=True)
+                    self.status_bar.set_status(f"FIFINE PVS: {name.split('.')[-1]}")
+                    return
         self.fifine.register_callback(63, on_fifine_pvs)
         
         # ENC_LEFT (note 64) → Пред. источник
@@ -349,17 +349,23 @@ class NDIRemoteApp:
         main = tk.Frame(self.root, bg=VMixColors.BG_PRIMARY)
         main.pack(fill="both", expand=True, padx=4, pady=4)
         
-        # PROGRAM (в эфире)
+        # PROGRAM (в эфире) — явные размеры
         self.program_monitor = VMixMonitor(
             main, title="PROGRAM", mode="program", accelerator=ACCELERATOR
         )
         self.program_monitor.pack(side="left", fill="both", expand=True, padx=(0, 2))
         
-        # PREVIEW (готово к переключению)
+        # PREVIEW (готово к переключению) — явные размеры
         self.preview_monitor = VMixMonitor(
             main, title="PREVIEW", mode="preview", accelerator=ACCELERATOR
         )
         self.preview_monitor.pack(side="right", fill="both", expand=True, padx=(2, 0))
+        
+        # Показываем окно сразу для отладки
+        self.root.deiconify()
+        self.root.lift()
+        self.root.attributes('-topmost', True)
+        self.root.after(100, lambda: self.root.attributes('-topmost', False))
         
         self.buttons = VMixButtons(
             self.root,
@@ -379,70 +385,52 @@ class NDIRemoteApp:
         # Останавливаем старые loop'ы
         self._stop_program_loop()
         self._stop_preview_loop()
-        
-        # Отписываемся от старых источников
-        if self.preview_source and isinstance(self.manager, RealNDIManager):
-            self.manager.unsubscribe(self.preview_source)
-        if self.program_source and self.program_source != self.preview_source:
-            self.manager.unsubscribe(self.program_source)
-        
+
+        old_preview = self.preview_source
+
         if as_program:
             # Добавляем в Program
             self.program_source = name
-            if isinstance(self.manager, RealNDIManager):
-                self.manager.subscribe(name)
-            self.program_monitor.set_source_name(self.program_source)
-            self.program_monitor.status_indicator.configure(bg=VMixColors.PROGRAM)
-            self._start_program_loop(name)
-            
-            # Preview = старый Program если был
+            # Preview = старый Preview если был, иначе тот же источник
             if not self.preview_source:
                 self.preview_source = name
-                self.preview_monitor.set_source_name(self.preview_source)
-                self.preview_monitor.status_indicator.configure(bg=VMixColors.PREVIEW)
-                self._start_preview_loop(name)
-            
             self.status_bar.set_status(f"PGM → {name.split('.')[-1]}")
-        
+
         elif as_preview:
             # Добавляем в Preview
             self.preview_source = name
-            if isinstance(self.manager, RealNDIManager):
-                self.manager.subscribe(name)
-            self.preview_monitor.set_source_name(self.preview_source)
-            self.preview_monitor.status_indicator.configure(bg=VMixColors.PREVIEW)
-            self._start_preview_loop(name)
-            
             # Если Program пустой — тоже показываем
             if not self.program_source:
                 self.program_source = name
-                if isinstance(self.manager, RealNDIManager):
-                    self.manager.subscribe(name)
-                self.program_monitor.set_source_name(self.program_source)
-                self.program_monitor.status_indicator.configure(bg=VMixColors.PROGRAM)
-                self._start_program_loop(name)
-            
             self.status_bar.set_status(f"PVS → {name.split('.')[-1]} (нажмите CUT)")
-        
+
         else:
             # Клик без кнопки — добавляем в Preview
             self.preview_source = name
-            if isinstance(self.manager, RealNDIManager):
-                self.manager.subscribe(name)
-            self.preview_monitor.set_source_name(self.preview_source)
-            self.preview_monitor.status_indicator.configure(bg=VMixColors.PREVIEW)
-            self._start_preview_loop(name)
-            
             if not self.program_source:
                 self.program_source = name
-                if isinstance(self.manager, RealNDIManager):
-                    self.manager.subscribe(name)
-                self.program_monitor.set_source_name(self.program_source)
-                self.program_monitor.status_indicator.configure(bg=VMixColors.PROGRAM)
-                self._start_program_loop(name)
-            
             self.status_bar.set_status(f"PVS → {name.split('.')[-1]} (нажмите CUT)")
-        
+
+        # Приводим подписки в соответствие с текущим Program/Preview:
+        # отписываемся от источников, которых больше нет, и подписываемся
+        # на нужные (subscribe идемпотентен).
+        needed = {s for s in (self.program_source, self.preview_source) if s}
+        if isinstance(self.manager, RealNDIManager):
+            if old_preview and old_preview not in needed:
+                self.manager.unsubscribe(old_preview)
+            for s in needed:
+                self.manager.subscribe(s)
+
+        # Мониторы
+        if self.program_source:
+            self.program_monitor.set_source_name(self.program_source)
+            self.program_monitor.status_indicator.configure(bg=VMixColors.PROGRAM)
+            self._start_program_loop(self.program_source)
+        if self.preview_source:
+            self.preview_monitor.set_source_name(self.preview_source)
+            self.preview_monitor.status_indicator.configure(bg=VMixColors.PREVIEW)
+            self._start_preview_loop(self.preview_source)
+
         self.source_grid.set_program_highlight(self.program_source)
         sources = self.manager.get_sources()
         
@@ -520,25 +508,31 @@ class NDIRemoteApp:
         if not sources or len(sources) < 2:
             return
         
+        # Нормализуем список имён (dict или list)
+        if isinstance(sources, dict):
+            names = list(sources.keys())
+        else:
+            names = [s.source_name if hasattr(s, 'source_name') else str(s) for s in sources]
+        
         # Находим текущий источник в списке
         current_index = -1
-        for i, src in enumerate(sources):
-            if src.source_name == self.preview_source:
+        for i, name in enumerate(names):
+            if name == self.preview_source:
                 current_index = i
                 break
         
         # Вычисляем новый индекс
         new_index = current_index + direction
         if new_index < 0:
-            new_index = len(sources) - 1
-        elif new_index >= len(sources):
+            new_index = len(names) - 1
+        elif new_index >= len(names):
             new_index = 0
         
         # Переключаем на новый источник
-        new_source = sources[new_index]
-        self._on_source_selected(new_source.source_name, as_preview=True)
+        new_source = names[new_index]
+        self._on_source_selected(new_source, as_preview=True)
         self.status_bar.set_status(
-            f"FIFINE: {new_source.source_name.split('.')[-1]} (PVS)"
+            f"FIFINE: {new_source.split('.')[-1]} (PVS)"
         )
 
     def _stop_program_loop(self):
@@ -574,6 +568,8 @@ class NDIRemoteApp:
 
     def _start_real(self):
         try:
+            # initialize() идемпотентен — повторный вызов безопасен,
+            # но источник поиска уже запущен в __init__
             self.manager.initialize()
             import time
             
@@ -602,8 +598,15 @@ class NDIRemoteApp:
                 else:
                     print(f"LIVE: Receiver created OK")
                     print(f"LIVE: _recv_threads: {list(self.manager._recv_threads.keys())}")
-                time.sleep(3)
-                frame = self.manager.get_frame(test_name)
+                # Ждём первый кадр до 5 секунд (соединение с источником
+                # может устанавливаться не сразу)
+                frame = None
+                for i in range(50):
+                    frame = self.manager.get_frame(test_name)
+                    if frame:
+                        print("LIVE: OK — первый кадр получен")
+                        break
+                    time.sleep(0.1)
                 
                 if frame:
                     print("LIVE: OK")
@@ -621,6 +624,10 @@ class NDIRemoteApp:
                     
                     self.status_bar.set_status("LIVE -> Preview готов (нажмите CUT)")
                 else:
+                    # NDI не отдал кадры — корректно останавливаем LIVE-менеджер
+                    # (иначе его recv-потоки продолжат работу в фоне)
+                    print("LIVE: ERROR — нет кадров за 5 секунд, переход в DEMO")
+                    self.manager.shutdown()
                     self.manager = DemoNDIManager()
                     self.status_bar.set_status("NDI не работает -> DEMO")
             else:
@@ -628,6 +635,10 @@ class NDIRemoteApp:
                 
         except Exception as e:
             print(f"LIVE ERROR: {e}")
+            try:
+                self.manager.shutdown()
+            except Exception:
+                pass
             self.manager = DemoNDIManager()
             self.status_bar.set_status(f"Ошибка NDI -> DEMO")
 

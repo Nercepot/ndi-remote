@@ -1,11 +1,25 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 NDI Virtual Remote Control Panel
 =================================
 Точка входа в приложение.
 """
-
 import sys
+import traceback
+
+
+def _excepthook(exc_type, exc_value, exc_tb):
+    """Глобальный перехватчик необработанных исключений — печатает трейс в stderr."""
+    sys.stderr.write("FATAL EXCEPTION (main thread):\n")
+    traceback.print_exception(exc_type, exc_value, exc_tb)
+    sys.stderr.flush()
+
+
+sys.excepthook = _excepthook
+
+import tkinter as tk
+
 from config import check_dependencies, get_mode, check_ndi_runtime
 
 print("=" * 50)

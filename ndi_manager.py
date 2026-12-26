@@ -163,7 +163,9 @@ class RealNDIManager:
         self._last_frames = {}  # Кэш последнего кадра
 
     def initialize(self):
-        """Инициализирует NDI."""
+        """Инициализирует NDI. Идемпотентно: повторный вызов игнорируется."""
+        if self.running:
+            return
         try:
             import NDIlib as ndi
             ndi.initialize()
@@ -285,15 +287,23 @@ class RealNDIManager:
         self._recv_threads.pop(source_name, None)
 
     def get_frame(self, source_name, timeout=0.01):
-        """Возвращает последний кадр из очереди или кэша."""
+        """
+        Возвращает последний кадр источника.
+
+        Приоритет — кэш _last_frames (обновляется потоком приёма на каждом
+        кадре). Это исключает гонку за очередь между Program/Preview loop'ами,
+        которые читают один и тот же источник одновременно.
+        """
+        cached = self._last_frames.get(source_name)
+        if cached is not None:
+            return cached
         q = self._frame_queues.get(source_name)
         if q:
             try:
                 return q.get(block=False)
             except queue.Empty:
                 pass
-        # Если очередь пуста — возвращаем кэшированный кадр
-        return self._last_frames.get(source_name)
+        return None
 
     def update_source_info(self, source_info):
         """Обновляет информацию об источнике."""
@@ -404,34 +414,40 @@ class NDIRecvThread(threading.Thread):
                         width = int(video_frame.xres)
                         height = int(video_frame.yres)
                         fourcc = video_frame.FourCC
-                        
-                        # Правильная конвертация bytes → numpy array → PIL Image
-                        raw = np.frombuffer(video_frame.data, dtype=np.uint8)
 
-                        if fourcc == ndi.FOURCC_VIDEO_TYPE_BGRA:
-                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
-                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBA:
-                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
-                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY:
-                            # Конвертация через видеоускоритель
+                        # video_frame.data — 3D numpy array (height, width, bytes_per_pixel),
+                        # view на буфер NDI (действителен только до recv_free_video_v2).
+                        # ascontiguousarray копирует данные с учётом line_stride_in_bytes.
+                        arr = np.ascontiguousarray(video_frame.data)
+
+                        img = None
+                        if fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY and arr.ndim == 3 and arr.shape[2] == 2:
+                            # Конвертация UYVY→RGB через видеоускоритель (GPU),
+                            # при неудаче — CPU fallback
+                            rgb = None
                             if ACCELERATOR:
-                                rgb = ACCELERATOR.convert_yuv_to_rgb(raw, width, height)
-                            else:
-                                rgb = uyvy_to_rgb(raw, width, height)
-                            
+                                try:
+                                    rgb = ACCELERATOR.convert_yuv_to_rgb(arr, width, height)
+                                except Exception as acc_err:
+                                    print(f"NDIRecvThread[{self.source_name}] accelerator error: {acc_err}")
+                                    rgb = None
+                            if rgb is None:
+                                rgb = uyvy_to_rgb(arr, width, height)
                             if rgb is not None:
-                                img = Image.fromarray(rgb, "RGB")
-                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBX:
-                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
-                        elif fourcc == ndi.FOURCC_VIDEO_TYPE_BGRX:
-                            img = Image.fromarray(raw.reshape((height, width, 4)), "RGBA")
-                        else:
-                            # Попытка определить каналы
-                            expected_bytes = width * height * 4  # fallback
-                            if len(raw) >= expected_bytes:
-                                img = Image.fromarray(raw[:expected_bytes].reshape((height, width, 4)), "RGBA")
-                            else:
-                                img = Image.frombytes("RGB", (width, height), raw, "raw", "RGB")
+                                img = Image.fromarray(np.asarray(rgb), "RGB")
+                        elif arr.ndim == 3 and arr.shape[2] == 4:
+                            # BGRA/BGRX — каналы идут как B,G,R,X: меняем местами R и B
+                            if fourcc in (ndi.FOURCC_VIDEO_TYPE_BGRA, ndi.FOURCC_VIDEO_TYPE_BGRX):
+                                arr = arr[:, :, [2, 1, 0, 3]]
+                            img = Image.fromarray(arr, "RGBA")
+                        elif arr.ndim == 3 and arr.shape[2] == 2:
+                            # Неизвестный 2-байтный формат — считаем UYVY
+                            rgb = uyvy_to_rgb(arr, width, height)
+                            if rgb is not None:
+                                img = Image.fromarray(np.asarray(rgb), "RGB")
+
+                        if img is None:
+                            raise ValueError(f"Unsupported frame format: fourcc={fourcc} shape={arr.shape}")
 
                         try:
                             self.frame_queue.put(img, block=False)
@@ -442,13 +458,19 @@ class NDIRecvThread(threading.Thread):
                         self.manager._last_frames[self.source_name] = img
 
                     except Exception as e2:
-                        if self._count % 30 == 0:
-                            print(f"NDIRecvThread[{self.source_name}] Frame error: {e2}")
+                        print(f"NDIRecvThread[{self.source_name}] Frame error: {e2}")
 
                 # Освобождаем видео кадр
                 if video_frame is not None:
                     try:
                         ndi.recv_free_video_v2(self.recv, video_frame)
+                    except Exception:
+                        pass
+
+                # Освобождаем аудио кадр (иначе утечка памяти NDI)
+                if audio_frame is not None:
+                    try:
+                        ndi.recv_free_audio_v3(self.recv, audio_frame)
                     except Exception:
                         pass
 
@@ -461,13 +483,3 @@ class NDIRecvThread(threading.Thread):
                 time.sleep(0.1)
 
         print(f"NDIRecvThread[{self.source_name}] stopped")
-        
-        # Автоматический рестарт если поток упал не по нашей воле
-        if not self.running and hasattr(self, 'recv') and self.recv:
-            try:
-                import threading
-                new_thread = NDIRecvThread(self.recv, self.source_name, self.frame_queue, self.manager)
-                new_thread.start()
-                print(f"NDIRecvThread[{self.source_name}] auto-restarted")
-            except Exception as e:
-                print(f"NDIRecvThread[{self.source_name}] restart failed: {e}")
