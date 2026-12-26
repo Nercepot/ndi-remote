@@ -100,6 +100,9 @@ cd D:\python\ndi_remote
 | `GET /metrics` | Все метрики: FPS, источники, GPU, диск, аптайм |
 | `GET /issues` | Проблемы и рекомендации (ошибки, предупреждения) |
 | `GET /log?lines=50` | Последние строки логов |
+| `GET /sources` | NDI-источники + текущие PGM/PVS (для плагина и Property Inspector) |
+| `GET /config` | Назначение источников по рядам PGM/PVS |
+| `POST /action` | Действие кнопки: `cut`, `fade`, `pgm`, `pvs`, `prev`, `next`, `volume` |
 
 Пример проверки:
 
@@ -110,28 +113,24 @@ curl http://127.0.0.1:18680/metrics
 
 ## Интерфейс vMix
 
+ATEM-раскладка: два монитора рядом, под каждым — полоса источников
+(ряд 1 → PROGRAM, ряд 2 → PREVIEW), CUT/FADE — между мониторами.
+
 ```
-┌────────────────────────────────────────────────────┐
-│  🎛️ NDI Broadcast Panel (vMix)       ● LIVE       │ ← Toolbar
-├──────────────────────┬─────────────────────────────┤
-│                      │                             │
-│   PROGRAM [🔴]       │   PREVIEW [🟠]              │
-│   (в эфире)          │   (готово к переключению)   │
-│   1920x1080          │   1920x1080                 │
-│                      │                             │
-├──────────────────────┴─────────────────────────────┤
-│          [CUT]                 [FADE]              │ ← Кнопки
-├────────────────────────────────────────────────────┤
-│  📡 NDI Источники                                  │
-│  ┌────────┐  ┌────────┐  ┌────────┐              │
-│  │Mini-   │  │Mini-   │  │Mini-   │              │
-│  │Preview │  │Preview │  │Preview │              │
-│  │Source1 │  │Source2 │  │Source3 │              │
-│  │ PGM PVS│  │ PGM PVS│  │ PGM PVS│              │
-│  └────────┘  └────────┘  └────────┘              │
-├────────────────────────────────────────────────────┤
-│  LIVE | Sources: 3 | PGM: Source 1 | PVS: —        │ ← Status
-└────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│  🎛️ NDI Broadcast Panel (vMix)          ● LIVE  ⚙          │ ← Toolbar
+├───────────────────────────────┬──────────────────────────────┤
+│                               │                              │
+│   PROGRAM [🔴]                │   PREVIEW [🟠]               │
+│   (в эфире)                   │   (готово к переключению)    │
+│                               │                              │
+├───────────────────────────────┼──────────────────────────────┤
+│  ┌────┐ ┌────┐ ┌────┐         │  ┌────┐ ┌────┐ ┌────┐        │
+│  │прев│ │прев│ │прев│ ряд PGM │  │прев│ │прев│ │прев│ ряд PVS │
+│  └────┘ └────┘ └────┘         │  └────┘ └────┘ └────┘        │
+├───────────────────────────────┴──────────────────────────────┤
+│                     [ CUT ]      [ FADE ]                    │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 ### Элементы интерфейса
@@ -140,195 +139,100 @@ curl http://127.0.0.1:18680/metrics
 |---------|----------|
 | **Program (PGM)** | Красный индикатор — что транслируется |
 | **Preview (PVS)** | Оранжевый индикатор — готово к переключению |
-| **PGM кнопка** | Добавляет источник в Program |
-| **PVS кнопка** | Добавляет источник в Preview |
-| **Mini-Preview** | 160x90 превью видео источника |
-| **CUT** | Мгновенное переключение Preview → Program |
-| **FADE** | Плавное переключение (заглушка) |
+| **Ряд PGM** | Tiles источников под PROGRAM: клик — источник идёт в эфир |
+| **Ряд PVS** | Tiles источников под PREVIEW: клик — источник в превью |
+| **Mini-превью** | Живое видео источника в каждой плитке |
+| **CUT / FADE** | Мгновенное / плавное переключение PVS → PGM |
+| **⚙ (тулбар)** | Диалог настройки рядов (`config_sources.json`) |
 
 ### Управление
 
 | Действие | Результат |
 |----------|-----------|
-| Клик по источнику | Добавляет в Preview |
-| PVS кнопка | Добавляет в Preview |
-| PGM кнопка | Добавляет в Program |
+| Клик по плитке в ряду PGM | Источник → PROGRAM |
+| Клик по плитке в ряду PVS | Источник → PREVIEW |
 | CUT | Preview → Program, старый Program → Preview |
 | FADE | Плавное (как CUT) |
+| ⚙ | Назначить, какой источник в каком ряду |
 
 ### Поведение при запуске
 
-1. Первый найденный источник автоматически идёт в **Preview**
-2. Если Program пустой — тот же источник показывается и на Program
-3. Оба монитора обновляются параллельно в реальном времени
+1. Ряды восстанавливаются из `config_sources.json`; если конфиг пуст —
+   первый источник → PGM, второй → PVS
+2. Оба монитора обновляются параллельно в реальном времени
 
 # FIFINE D6 Control — Инструкция
 
-## Проблема
+## Как это работает
 
-**HotSpot StreamDock (FIFINE) НЕ поддерживает сторонние плагины!**
+NDI Remote — нативный плагин для **fifine Control Deck** (StreamDock, SDK v2):
 
-## Решение
+```
+FIFINE D6 (кнопка) → fifine Control Deck → плагин com.ndi.remote.sdPlugin
+                                                │  HTTP POST
+                                                ▼
+                                  NDI Remote (метрики/API на 18680)
+```
 
-**FIFINE D6 Button Mapper v2** — работает через TCP сокет.
+Легаси TCP-контроллеры (`fifine_controller.py`, `fifine_mapper*.py`) **удалены** —
+весь обмен идёт через HTTP API приложения.
 
-## Как использовать
+## Actions плагина
 
-### Шаг 1: Запустите NDI Panel
+| UUID действия | HTTP-запрос | Описание |
+|---------------|-------------|----------|
+| `com.ndi.remote.cut` | `{"action":"cut"}` | CUT — мгновенный переход PVS→PGM |
+| `com.ndi.remote.fade` | `{"action":"fade"}` | FADE — плавный переход |
+| `com.ndi.remote.pgm` | `{"action":"pgm","source":"..."}` | Выбрать источник для **PROGRAM** (ряд 1) |
+| `com.ndi.remote.pvs` | `{"action":"pvs","source":"..."}` | Выбрать источник для **PREVIEW** (ряд 2) |
+| `com.ndi.remote.prev` | `{"action":"prev"}` | Предыдущий источник |
+| `com.ndi.remote.next` | `{"action":"next"}` | Следующий источник |
+
+Все действия отправляются на `http://127.0.0.1:18680/action`:
 
 ```bash
-cd D:\python\ndi_remote
-.venv\Scripts\python.exe main.py
+curl -X POST http://127.0.0.1:18680/action -H "Content-Type: application/json" -d "{\"action\":\"cut\"}"
 ```
 
-### Шаг 2: Запустите Mapper
+## Установка плагина
 
-```bash
-cd D:\python\ndi_remote
-.venv\Scripts\python.exe fifine_mapper_v2.py
-```
+1. Скопируйте папку `plugins/com.ndi.remote.sdPlugin` в
+   `%APPDATA%\HotSpot\StreamDock\plugins\`:
 
-### Шаг 3: Отправляйте команды
+   ```powershell
+   Copy-Item -Recurse D:\python\ndi_remote\plugins\com.ndi.remote.sdPlugin "$env:APPDATA\HotSpot\StreamDock\plugins\"
+   ```
 
-**Вариант A — Python:**
-```python
-import socket, json
+2. **Перезапустите fifine Control Deck** — папка плагинов сканируется только при запуске.
+3. В приложении устройства D6 найдите действия «NDI Remote» (CUT, FADE, PGM, PVS, Prev, Next)
+   и назначьте кнопки.
 
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.connect(('127.0.0.1', 18673))
-s.sendall(json.dumps({'action': 'cut'}).encode())
-print(s.recv(1024).decode())
-s.close()
-```
+## Property Inspector (выбор источника)
 
-**Вариант B — Telnet:**
-```bash
-# Установите Telnet Client:
-# Windows Features -> Turn Windows features on or off -> Telnet Client
+Действия PGM/PVS открывают Property Inspector: список NDI-источников
+(`/sources`) + текущий PGM/PVS (`/config`). Кнопки «PGM» и «PVS» рядом
+с источником задают, в какой ряд (эфира/превью) попадёт выбор.
 
-telnet 127.0.0.1 18673
-{"action":"cut"}
-{"action":"pgm","button_id":"1"}
-```
+## HTTP API приложения (порт 18680)
 
-**Вариант C — PowerShell:**
-```powershell
-$w = New-Object system.Net.Sockets.WebClient
-$w.UploadString('127.0.0.1:18673', '{"action":"cut"}')
-```
+| Метод | Путь | Назначение |
+|-------|------|------------|
+| GET | `/health` | Состояние приложения |
+| GET | `/metrics` | Метрики (FPS, задержки) |
+| GET | `/issues` | Список проблем |
+| GET | `/log?lines=100` | Хвост лога |
+| GET | `/sources` | NDI-источники + текущие PGM/PVS |
+| GET | `/config` | Настройка рядов (какой источник в каком ряду) |
+| POST | `/action` | Действие кнопки: `cut`, `fade`, `pgm`, `pvs`, `prev`, `next`, `volume` |
 
-## Доступные команды
+CORS разрешён (`*`) — плагин и Property Inspector работают из браузера Control Deck.
 
-```json
-{"action": "cut"}
-{"action": "fade"}
-{"action": "pgm", "button_id": "1"}
-{"action": "pgm", "button_id": "2"}
-{"action": "pgm", "button_id": "3"}
-{"action": "pgm", "button_id": "4"}
-{"action": "pvs", "button_id": "1"}
-{"action": "pvs", "button_id": "2"}
-{"action": "pvs", "button_id": "3"}
-{"action": "pvs", "button_id": "4"}
-{"action": "source_prev"}
-{"action": "source_next"}
-```
+## Диагностика
 
-## Автозапуск при старте Windows
+- `GET /log?lines=50` — последние записи (включая `APP: plugin action ...` о нажатиях D6).
+- Логи Control Deck: `%APPDATA%\HotSpot\StreamDock\logs\log-*.txt`.
+- Проверка живости: `curl http://127.0.0.1:18680/health`.
 
-1. Создайте файл `fifine_control.bat`:
-```batch
-@echo off
-cd /d D:\python\ndi_remote
-start /MIN .venv\Scripts\python.exe main.py
-timeout /t 3
-start /MIN .venv\Scripts\python.exe fifine_mapper_v2.py
-exit
-```
-
-2. Откройте `shell:startup`:
-   - Win+R -> `shell:startup` -> Enter
-
-3. Создайте ярлык на `fifine_control.bat`
-
-## Архитектура
-
-```
-Команда -> TCP:18673 -> fifine_mapper_v2.py
-                                 |
-                                 v TCP:18672
-                           NDI Panel (main.py)
-```
-
-## Файлы
-
-| Файл | Описание |
-|------|----------|
-| `fifine_mapper_v2.py` | TCP сокет mapper |
-| `fifine_mapper.py` | pynput mapper (требует GUI) |
-| `fifine_bridge.py` | Фоновый bridge сервис |
-| `config_d6.json` | Конфигурация кнопок |
-| `d6_config_editor.py` | GUI редактор |
-| `run_mapper.bat` | Быстрый запуск |
-
-## Поддержка
-
-Если что-то не работает:
-1. Проверьте, что NDI Panel запущен
-2. Проверьте порт 18672: `netstat -ano | findstr 18672`
-3. Проверьте лог: `type fifine_bridge.log`
-
-### Протокол TCP
-
-Сервер работает на порту **18672** (localhost).
-
-**Формат сообщения:**
-```json
-{
-  "type": "streamdeck_event",
-  "action": "cut",
-  "data": {
-    "event": "didPress",
-    "instance": 0
-  }
-}
-```
-
-**Доступные actions:**
-- `cut` — Мгновенное переключение
-- `fade` — Плавное переключение
-- `pgm` — Добавить в Program
-- `pvs` — Добавить в Preview
-- `source_prev` — Пред. источник
-- `source_next` — След. источник
-- `knob_*` — Поворот энкодера
-
-### Архитектура
-
-```
-Fifine D6 → HotSpot StreamDeck → Plugin (TCP client)
-                                  ↓ TCP:18672
-                            NDI Remote App (TCP server)
-```
-
-### Установка зависимостей
-
-```bash
-cd D:\python\ndi_remote
-.venv\Scripts\python.exe -m pip install websockets
-```
-
-### Консольный вывод
-
-```
-FIFINE D6: Using Stream Deck plugin approach
-FIFINE D6: Using Stream Deck plugin (TCP on port 18672)
-FIFINE D6: Controller ready (TCP server on port 18672)
-NDI Remote: TCP server started on port 18672
-NDI Remote: Connection from ('127.0.0.1', 58468)
-NDI Remote: Received from ('127.0.0.1', 58468): {"type": "streamdeck_event", ...}
-NDI Remote: CUT
-```
 
 ## Структура проекта
 
@@ -337,22 +241,14 @@ ndi_remote/
 ├── main.py                  # Точка входа (глобальный перехватчик исключений)
 ├── app.py                   # vMix Panel приложение
 ├── config.py                # Настройки и темы
-├── config_d6.json           # FIFINE D6 кнопка конфигурация
-├── d6_config_editor.py      # GUI редактор конфигурации
-├── edit_d6_config.bat       # Лаунчер редактора
 ├── color_utils.py           # Конвертация UYVY → RGB
 ├── ndi_manager.py           # NDI менеджеры (LIVE/DEMO)
-├── metrics.py               # HTTP-мониторинг (порт 18680)
-├── fifine_controller.py     # FIFINE D6 контроллер (TCP-сервер, порт 18672)
-├── fifine_mapper.py         # pynput mapper (требует GUI)
-├── fifine_mapper_v2.py      # TCP socket mapper
-├── fifine_bridge.py         # Фоновый bridge сервис
+├── metrics.py               # HTTP-мониторинг и API (порт 18680)
 ├── agent_report.py          # Агрегированный отчёт
 ├── ai_operator.py           # AI-оператор сессии
 ├── shot_app_window.py       # Скриншот окна приложения (для отладки UI)
 ├── test_accelerator.py      # Тест видеоускорителя
-├── run.bat / run_mapper.bat # Быстрый запуск
-├── FIFINE_CONTROL.md        # Инструкция FIFINE D6
+├── run.bat                  # Быстрый запуск
 ├── video_accelerator/       # Видеоускоритель
 │   ├── __init__.py          # Фабрика ускорителей
 │   ├── base.py              # Базовый интерфейс
@@ -361,13 +257,17 @@ ndi_remote/
 │   ├── opencl.py            # AMD/Intel/NVIDIA OpenCL (UYVY→RGB ядро)
 │   └── detect.py            # Детект железа
 ├── plugins/
-│   └── com.ndi.remote.sdPlugin/  # Stream Deck плагин
-│       ├── manifest.json    # Описание плагина
-│       ├── NDIRemoteController.py  # Контроллер
-│       ├── index_pi.html    # PropertyInspector
+│   └── com.ndi.remote.sdPlugin/  # Плагин fifine Control Deck (SDK v2)
+│       ├── manifest.json    # Действия: cut, fade, pgm, pvs, prev, next
+│       ├── index.html       # HTML-оболочка (хост внедряет SDK)
+│       ├── plugin.js        # Логика: WebSocket + HTTP на 18680
+│       ├── index_pi.html    # Property Inspector (выбор источника)
+│       ├── index_pi.js      # Логика Property Inspector (/sources, /config)
 │       └── static/images/   # Иконки
+├── config_sources.json      # Назначение источников по рядам PGM/PVS (локально, в .gitignore)
 ├── ui/
-│   ├── v_mix_panel.py       # vMix Panel компоненты (мониторы, тулбар)
+│   ├── v_mix_panel.py       # ATEM-компоненты: мониторы, полосы источников с превью, тулбар
+│   ├── source_settings.py   # Диалог настройки рядов (какой источник → PGM/PVS)
 │   ├── broadcast_panel.py   # Панель вещания
 │   ├── obs_design.py        # OBS-стили
 │   ├── panels.py            # Панели
@@ -375,6 +275,10 @@ ndi_remote/
 ├── requirements.txt         # Зависимости
 └── README.md                # Документация
 ```
+
+> `fifine_controller.py`, `fifine_mapper*.py`, `fifine_bridge.py`, `config_d6.json`,
+> `d6_config_editor.py`, `FIFINE_CONTROL.md` — легаси TCP-схемы управления D6.
+> Не используются: актуальный путь — плагин SDK v2 + HTTP API на 18680.
 
 > В корне также есть вспомогательные скрипты диагностики (`test_*.py`, `diag_*.py`, `check_*.py`, `debug_*.py`) — они не входят в основной поток приложения.
 
@@ -542,8 +446,7 @@ rgb = np.stack([r, g, b], axis=-1)
 8. **CUT/FADE** — переключение сцен с управлением потоками
 9. **Video Accelerator** — GPU/CPU ускорение конвертации (OpenCL-ядро UYVY→RGB проверено бит-в-бит против CPU)
 10. **Адаптивный рендер** — `_draw_chrome()` перерисовывает рамку/заголовок/плейсхолдер под текущий размер, `_draw_video()` масштабирует видео по правилу «contain» с отступами; `create_image(anchor="nw")` — координаты трактуются как левый верхний угол
-11. **TCP Server** — порт 18672 для Stream Deck плагина
-12. **HTTP-мониторинг** — порт 18680 (`metrics.py`)
+11. **HTTP API** — порт 18680 (`metrics.py`): `/action` для кнопок плагина D6, `/sources`, `/config` для Property Inspector
 
 ### Видеоускоритель архитектура
 

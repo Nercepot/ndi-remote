@@ -90,7 +90,7 @@ class SourceSettingsDialog(tk.Toplevel):
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.available_list = tk.Listbox(
             left, width=28, height=14, bg=PANEL, fg=TEXT,
-            selectbackground=ACCENT, activebackground=ACCENT,
+            selectbackground=ACCENT, selectforeground="#FFFFFF",
             highlightthickness=0, font=("Segoe UI", 9))
         self.available_list.pack(fill="y", expand=True)
         self.available_list.bind("<Double-Button-1>", self._to_pgm)
