@@ -1,10 +1,11 @@
-// NDI Remote — плагин FIFINE D6 (StreamDock, SDK v2)
-// Хост (fifine Control Deck) внедряет вызов connectElgatoStreamDeckSocket(...)
-// в загрузку index.html; обмен событиями идёт через WebSocket.
+// NDI Remote - плагин FIFINE D6 (StreamDock, SDK v2)
+// Host (fifine Control Deck) открывает connectElgatoStreamDeckSocket(...)
+// из index.html; дальше обмен настройками и действия — через WebSocket.
 
 var websocket = null;
 var pluginUUID = null;
 var settingsCache = {};   // context -> settings
+var actionCache = {};     // context -> action UUID
 var API = "http://127.0.0.1:18680";
 
 var ACTION_BY_UUID = {
@@ -32,10 +33,38 @@ function setTitle(context, title) {
     sendEvent("setTitle", context, { title: title, target: 0 });
 }
 
-// Действие кнопки -> HTTP POST в NDI Remote
+// Заголовок кнопки PGM/PVS:
+// 1) задан источник вручную -> его имя;
+// 2) задан резервный слот (1-5) -> имя источника из слота (по /sources);
+// 3) иначе -> PGM / PVS.
+function refreshTitle(context) {
+    var act = ACTION_BY_UUID[actionCache[context]] || "";
+    if (act !== "pgm" && act !== "pvs") return;
+    var settings = settingsCache[context] || {};
+    if (settings.source) {
+        setTitle(context, shortName(settings.source));
+        return;
+    }
+    var slot = parseInt(settings.slot, 10);
+    if (!slot) {
+        setTitle(context, act.toUpperCase());
+        return;
+    }
+    fetch(API + "/sources")
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            var row = (act === "pgm" ? data.pgm_row : data.pvs_row) || [];
+            var name = row[slot - 1];
+            setTitle(context, name ? shortName(name) : "Слот " + slot);
+        })
+        .catch(function () { setTitle(context, "Слот " + slot); });
+}
+
+// Клик по кнопке -> HTTP POST в NDI Remote
 function sendAction(action, context) {
     var settings = settingsCache[context] || {};
     var body = { action: action, context: context };
+    if (settings.slot) body.slot = settings.slot;
     if (settings.source) body.source = settings.source;
     fetch(API + "/action", {
         method: "POST",
@@ -50,37 +79,36 @@ function handleEvent(json) {
     var action = json.action;
 
     if (event === "willAppear") {
-        var settings = json.payload || {};
-        settingsCache[context] = settings;
+        actionCache[context] = action;
+        settingsCache[context] = json.payload || {};
         var act = ACTION_BY_UUID[action] || "";
-        var title = "";
-        if (act === "pgm" || act === "pvs") title = shortName(settings.source);
-        if (act === "prev" || act === "next") title = act === "prev" ? "\u25C0" : "\u25B6";
-        setTitle(context, title || act.toUpperCase());
+        if (act === "prev" || act === "next") {
+            setTitle(context, act === "prev" ? "\u25C0" : "\u25B6");
+        } else if (act === "pgm" || act === "pvs") {
+            refreshTitle(context);
+        } else {
+            setTitle(context, act.toUpperCase());
+        }
     } else if (event === "keyDown") {
         var act2 = ACTION_BY_UUID[action] || "";
         sendAction(act2, context);
     } else if (event === "keyUp") {
-        // сброс подсветки не требуется
+        // не используем
     } else if (event === "didReceiveSettings") {
+        actionCache[context] = action;
         settingsCache[context] = json.payload || {};
-        var act3 = ACTION_BY_UUID[action] || "";
-        if (act3 === "pgm" || act3 === "pvs") {
-            setTitle(context, shortName((json.payload || {}).source));
-        }
+        refreshTitle(context);
     } else if (event === "sendToPlugin") {
-        // сообщения от Property Inspector
+        // Настройки из Property Inspector
         var p = json.payload || {};
-        if (p.source !== undefined) {
-            settingsCache[context] = settingsCache[context] || {};
-            settingsCache[context].source = p.source;
-            var act4 = ACTION_BY_UUID[action] || "";
-            if (act4 === "pgm" || act4 === "pvs") setTitle(context, shortName(p.source));
-        }
+        settingsCache[context] = settingsCache[context] || {};
+        if (p.source !== undefined) settingsCache[context].source = p.source;
+        if (p.slot !== undefined) settingsCache[context].slot = p.slot;
+        refreshTitle(context);
     }
 }
 
-// Вызывается хостом: порт WS, UUID плагина, событие регистрации, info
+// Точка входа: хост вызывает connectSocket(...)
 function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent, inInfo) {
     pluginUUID = inPluginUUID;
     websocket = new WebSocket("ws://127.0.0.1:" + inPort);
@@ -98,7 +126,7 @@ function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent, in
     };
 }
 
-// Алиас: некоторые сборки хоста вызывают connectSocket(...)
+// Совместимость: хост может вызвать connectSocket(...)
 function connectSocket(inPort, inPluginUUID, inRegisterEvent, inInfo) {
     connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent, inInfo);
 }

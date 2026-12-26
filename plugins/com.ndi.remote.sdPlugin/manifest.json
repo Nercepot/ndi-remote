@@ -6,7 +6,7 @@
       "UUID": "com.ndi.remote.cut",
       "Controllers": ["Keypad"],
       "SupportedInMultiActions": false,
-      "Tooltip": "Мгновенный переход CUT",
+      "Tooltip": "Переход CUT (жёсткое переключение)",
       "States": [
         {
           "Image": "static/images/action0",
@@ -36,7 +36,7 @@
       "UUID": "com.ndi.remote.pgm",
       "Controllers": ["Keypad"],
       "SupportedInMultiActions": false,
-      "Tooltip": "Выбрать источник в Program",
+      "Tooltip": "Источник в Program (эфир): резервный слот 1-5 или источник вручную",
       "States": [
         {
           "Image": "static/images/action2",
@@ -51,7 +51,7 @@
       "UUID": "com.ndi.remote.pvs",
       "Controllers": ["Keypad"],
       "SupportedInMultiActions": false,
-      "Tooltip": "Выбрать источник в Preview",
+      "Tooltip": "Источник в Preview (предпросмотр): резервный слот 1-5 или источник вручную",
       "States": [
         {
           "Image": "static/images/action3",
@@ -62,7 +62,7 @@
     },
     {
       "Icon": "static/images/action4",
-      "Name": "Источник назад",
+      "Name": "Источник ранее",
       "UUID": "com.ndi.remote.prev",
       "Controllers": ["Keypad"],
       "SupportedInMultiActions": false,
@@ -77,7 +77,7 @@
     },
     {
       "Icon": "static/images/action5",
-      "Name": "Источник вперёд",
+      "Name": "Источник далее",
       "UUID": "com.ndi.remote.next",
       "Controllers": ["Keypad"],
       "SupportedInMultiActions": false,
@@ -97,10 +97,10 @@
   "Icon": "static/images/icon144",
   "Category": "NDI Remote",
   "CategoryIcon": "static/images/icon28",
-  "Description": "Управление NDI Remote через FIFINE D6",
+  "Description": "Управление NDI Remote с FIFINE D6: PGM/PVS, резервные слоты источников 1-5",
   "CodePath": "index.html",
   "PropertyInspectorPath": "index_pi.html",
-  "Version": "2.0",
+  "Version": "2.1",
   "URL": "https://github.com/Nercepot/ndi-remote",
   "OS": [
     {

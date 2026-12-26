@@ -1,6 +1,7 @@
 """
-Настройка рядов источников: какой источник в верхнем ряду (PGM),
-какой во втором ряду (PVS). Конфигурация хранится в config_sources.json.
+Настройка резервных слотов источников: 5 слотов в ряду PGM
+(вывод в Program) и 5 слотов в ряду PVS (вывод в Preview).
+Конфигурация хранится в config_sources.json.
 """
 
 import os
@@ -12,6 +13,8 @@ CONFIG_PATH = os.path.join(
     "config_sources.json",
 )
 
+SLOTS = 5
+
 BG = "#0F172A"
 PANEL = "#1E293B"
 CARD = "#334155"
@@ -21,117 +24,104 @@ PROGRAM = "#DC2626"
 PREVIEW = "#F59E0B"
 ACCENT = "#3B82F6"
 
+EMPTY = "— пусто —"
+
+
+def _normalize_row(row):
+    """Приводит ряд к 5 слотам (None — пустой слот)."""
+    out = [str(n) if n else None for n in list(row)[:SLOTS]]
+    while len(out) < SLOTS:
+        out.append(None)
+    return out
+
 
 def load_source_config():
-    """Загружает {"pgm_row": [...], "pvs_row": [...]} из config_sources.json."""
+    """Загружает {"pgm_row": [5 слотов], "pvs_row": [5 слотов]} из config_sources.json."""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         return {
-            "pgm_row": [str(n) for n in cfg.get("pgm_row", [])],
-            "pvs_row": [str(n) for n in cfg.get("pvs_row", [])],
+            "pgm_row": _normalize_row(cfg.get("pgm_row", [])),
+            "pvs_row": _normalize_row(cfg.get("pvs_row", [])),
         }
     except Exception:
-        return {"pgm_row": [], "pvs_row": []}
+        return {"pgm_row": [None] * SLOTS, "pvs_row": [None] * SLOTS}
 
 
 def save_source_config(cfg):
-    """Сохраняет конфигурацию рядов."""
+    """Сохраняет конфигурацию слотов (ровно по 5 на ряд, пустые — null)."""
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(
-            {"pgm_row": list(cfg.get("pgm_row", [])),
-             "pvs_row": list(cfg.get("pvs_row", []))},
+            {"pgm_row": _normalize_row(cfg.get("pgm_row", [])),
+             "pvs_row": _normalize_row(cfg.get("pvs_row", []))},
             f, ensure_ascii=False, indent=2,
         )
 
 
+def rows_are_empty(cfg):
+    """True, если в обоих рядах нет ни одного занятого слота."""
+    return not any(cfg.get("pgm_row")) and not any(cfg.get("pvs_row"))
+
+
 class SourceSettingsDialog(tk.Toplevel):
     """
-    Диалог назначения источников по рядам.
+    Диалог резервных слотов: 2 ряда × 5 ячеек.
 
-    Слева — список доступных источников, справа — два ряда:
-    PGM (верхний) и PVS (второй). Кнопками источник переносится
-    в нужный ряд или убирается из него.
+    Ряд PGM — источники для вывода в Program (эфир),
+    ряд PVS — источники для вывода в Preview (предпросмотр).
+    Каждая ячейка — выпадающий список с доступными NDI-источниками.
     """
 
     def __init__(self, parent, sources, config, on_apply):
         super().__init__(parent)
-        self.title("Настройка источников")
-        self.geometry("680x440")
+        self.title("Резервные слоты источников")
+        self.geometry("1120x280")
+        self.minsize(900, 260)
         self.configure(bg=BG)
-        self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
 
         self.on_apply = on_apply
-        self.pgm_row = list(config.get("pgm_row", []))
-        self.pvs_row = list(config.get("pvs_row", []))
-
-        # Список источников (актуальный)
         self.source_names = list(sources)
+        self.pgm_vars = []   # tk.StringVar на каждый слот ряда PGM
+        self.pvs_vars = []   # tk.StringVar на каждый слот ряда PVS
 
         self._build_ui()
-        self._refresh()
+        self._load_values(config)
 
     def _build_ui(self):
-        # --- заголовок ---
-        tk.Label(self, text="NDI-источники по рядам", bg=BG, fg=TEXT,
+        tk.Label(self, text="Резервные слоты источников (5 × 2)", bg=BG, fg=TEXT,
                  font=("Segoe UI", 13, "bold")).pack(pady=(12, 2))
-        tk.Label(self, text="Верхний ряд — Program (PGM), второй — Preview (PVS)",
+        tk.Label(self, text="Ряд PGM — вывод в Program (эфир), ряд PVS — вывод в Preview",
                  bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack()
 
         body = tk.Frame(self, bg=BG)
         body.pack(fill="both", expand=True, padx=16, pady=10)
 
-        # --- колонка «доступные источники» ---
-        left = tk.Frame(body, bg=BG)
-        left.pack(side="left", fill="y")
-        tk.Label(left, text="Доступные источники", bg=BG, fg=MUTED,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.available_list = tk.Listbox(
-            left, width=28, height=14, bg=PANEL, fg=TEXT,
-            selectbackground=ACCENT, selectforeground="#FFFFFF",
-            highlightthickness=0, font=("Segoe UI", 9))
-        self.available_list.pack(fill="y", expand=True)
-        self.available_list.bind("<Double-Button-1>", self._to_pgm)
+        options = [EMPTY] + self.source_names
 
-        # --- кнопки между колонками ---
-        mid = tk.Frame(body, bg=BG)
-        mid.pack(side="left", padx=10)
+        def make_row(label, color, store):
+            row = tk.Frame(body, bg=BG)
+            row.pack(fill="x", pady=6)
+            tk.Label(row, text=label, bg=BG, fg=color, width=16, anchor="w",
+                     font=("Segoe UI", 10, "bold")).pack(side="left")
+            for i in range(SLOTS):
+                var = tk.StringVar(value=EMPTY)
+                store.append(var)
+                cell = tk.Frame(row, bg=BG)
+                cell.pack(side="left", padx=4)
+                menu = tk.OptionMenu(
+                    cell, var, *options,
+                    font=("Segoe UI", 9), bg=PANEL, fg=TEXT,
+                    activebackground=ACCENT, activeforeground=TEXT,
+                    highlightthickness=0, width=26,
+                )
+                menu["menu"].configure(bg=PANEL, fg=TEXT,
+                                       activebackground=ACCENT, font=("Segoe UI", 9))
+                menu.pack()
 
-        def btn(text, color, command):
-            return tk.Button(mid, text=text, bg=color, fg=TEXT, bd=0,
-                             font=("Segoe UI", 9, "bold"), padx=10, pady=6,
-                             command=command)
-
-        btn("→ PGM ▸", PROGRAM, self._to_pgm).pack(pady=(40, 6))
-        btn("→ PVS ▸", PREVIEW, self._to_pvs).pack(pady=6)
-
-        # --- колонка рядов ---
-        right = tk.Frame(body, bg=BG)
-        right.pack(side="left", fill="y")
-
-        pgm_box = tk.Frame(right, bg=BG)
-        pgm_box.pack(fill="x")
-        tk.Label(pgm_box, text="PGM (верхний ряд)", bg=BG, fg=PROGRAM,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.pgm_list = tk.Listbox(
-            pgm_box, width=28, height=6, bg=PANEL, fg=TEXT,
-            selectbackground=PROGRAM, highlightthickness=0, font=("Segoe UI", 9))
-        self.pgm_list.pack(fill="x")
-
-        pvs_box = tk.Frame(right, bg=BG)
-        pvs_box.pack(fill="x", pady=(8, 0))
-        tk.Label(pvs_box, text="PVS (второй ряд)", bg=BG, fg=PREVIEW,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.pvs_list = tk.Listbox(
-            pvs_box, width=28, height=6, bg=PANEL, fg=TEXT,
-            selectbackground=PREVIEW, highlightthickness=0, font=("Segoe UI", 9))
-        self.pvs_list.pack(fill="x")
-
-        tk.Button(right, text="✕ Убрать из ряда", bg=CARD, fg=TEXT, bd=0,
-                  font=("Segoe UI", 9), padx=8, pady=4,
-                  command=self._remove).pack(anchor="w", pady=(8, 0))
+        make_row("PGM → Program", PROGRAM, self.pgm_vars)
+        make_row("PVS → Preview", PREVIEW, self.pvs_vars)
 
         # --- нижние кнопки ---
         bottom = tk.Frame(self, bg=BG)
@@ -143,60 +133,28 @@ class SourceSettingsDialog(tk.Toplevel):
                   font=("Segoe UI", 10, "bold"), padx=16, pady=6,
                   command=self._save).pack(side="right", padx=(0, 8))
 
-    # --- действия ------------------------------------------------------------
+    # --- значения ------------------------------------------------------------
 
-    def _selected_available(self):
-        sel = self.available_list.curselection()
-        if not sel:
-            return None
-        return self.source_names[sel[0]]
+    def _load_values(self, config):
+        pgm = list(config.get("pgm_row", []))
+        pvs = list(config.get("pvs_row", []))
+        for i, var in enumerate(self.pgm_vars):
+            val = pgm[i] if i < len(pgm) else None
+            var.set(val if val in self.source_names else EMPTY)
+        for i, var in enumerate(self.pvs_vars):
+            val = pvs[i] if i < len(pvs) else None
+            var.set(val if val in self.source_names else EMPTY)
 
-    def _to_pgm(self, event=None):
-        name = self._selected_available()
-        if not name:
-            return
-        if name not in self.pgm_row:
-            self.pgm_row.append(name)
-        if name in self.pvs_row:
-            self.pvs_row.remove(name)
-        self._refresh()
-
-    def _to_pvs(self):
-        name = self._selected_available()
-        if not name:
-            return
-        if name not in self.pvs_row:
-            self.pvs_row.append(name)
-        if name in self.pgm_row:
-            self.pgm_row.remove(name)
-        self._refresh()
-
-    def _remove(self):
-        """Убирает выбранный источник из PVS-ряда (если выбран там), иначе из PGM."""
-        if self.pvs_list.selection():
-            idx = self.pvs_list.curselection()[0]
-            self.pvs_row.pop(idx)
-        elif self.pgm_list.selection():
-            idx = self.pgm_list.curselection()[0]
-            self.pgm_row.pop(idx)
-        self._refresh()
-
-    def _refresh(self):
-        self.available_list.delete(0, "end")
-        for n in self.source_names:
-            mark = " ●PGM" if n in self.pgm_row else (" ●PVS" if n in self.pvs_row else "")
-            self.available_list.insert("end", f"{n.split('.')[-1]}{mark}")
-
-        self.pgm_list.delete(0, "end")
-        for n in self.pgm_row:
-            self.pgm_list.insert("end", n.split(".")[-1])
-
-        self.pvs_list.delete(0, "end")
-        for n in self.pvs_row:
-            self.pvs_list.insert("end", n.split(".")[-1])
+    def _row_values(self, store):
+        values = []
+        for var in store:
+            val = var.get()
+            values.append(None if val in ("", EMPTY) else val)
+        return values
 
     def _save(self):
-        cfg = {"pgm_row": list(self.pgm_row), "pvs_row": list(self.pvs_row)}
+        cfg = {"pgm_row": self._row_values(self.pgm_vars),
+               "pvs_row": self._row_values(self.pvs_vars)}
         try:
             save_source_config(cfg)
         except Exception as e:

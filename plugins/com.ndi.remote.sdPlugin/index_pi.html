@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8" />
-    <title>NDI Remote — настройки</title>
+    <title>NDI Remote - Настройка</title>
     <style>
         body { background: #0F172A; color: #E2E8F0; font-family: Segoe UI, sans-serif; font-size: 12px; margin: 0; padding: 12px; }
         h3 { margin: 0 0 10px 0; font-size: 13px; color: #3B82F6; }
@@ -11,21 +11,46 @@
         .status { margin-top: 12px; padding: 8px; background: #1E293B; border-radius: 4px; color: #94A3B8; }
         .ok { color: #22C55E; }
         .err { color: #EF4444; }
+        .slots { margin-top: 10px; padding: 8px; background: #1E293B; border-radius: 4px; }
+        .slots table { width: 100%; border-collapse: collapse; }
+        .slots td { padding: 2px 4px; color: #CBD5E1; font-size: 11px; }
+        .slots .n { color: #64748B; width: 18px; }
+        .slots .pgm { color: #DC2626; font-weight: bold; }
+        .slots .pvs { color: #F59E0B; font-weight: bold; }
         button { margin-top: 10px; padding: 6px 12px; background: #3B82F6; color: white; border: none; border-radius: 4px; cursor: pointer; }
     </style>
 </head>
 <body>
     <h3>NDI Remote</h3>
     <div id="pgmBlock" style="display:none;">
-        <label>Источник для Program (PGM):</label>
+        <label>Резервный слот PGM (1–5) — приоритет:</label>
+        <select id="pgmSlot">
+            <option value="">— не задан —</option>
+            <option value="1">Слот 1</option>
+            <option value="2">Слот 2</option>
+            <option value="3">Слот 3</option>
+            <option value="4">Слот 4</option>
+            <option value="5">Слот 5</option>
+        </select>
+        <label>Источник (вручную, если слот не задан):</label>
         <select id="pgmSource"></select>
     </div>
     <div id="pvsBlock" style="display:none;">
-        <label>Источник для Preview (PVS):</label>
+        <label>Резервный слот PVS (1–5) — приоритет:</label>
+        <select id="pvsSlot">
+            <option value="">— не задан —</option>
+            <option value="1">Слот 1</option>
+            <option value="2">Слот 2</option>
+            <option value="3">Слот 3</option>
+            <option value="4">Слот 4</option>
+            <option value="5">Слот 5</option>
+        </select>
+        <label>Источник (вручную, если слот не задан):</label>
         <select id="pvsSource"></select>
     </div>
-    <div class="status" id="status">Проверка подключения к NDI Remote...</div>
-    <button onclick="refreshSources()">Обновить список</button>
+    <div class="slots" id="slotsInfo" style="display:none;"></div>
+    <div class="status" id="status">Подключение к NDI Remote...</div>
+    <button onclick="refreshSources()">Обновить</button>
     <script src="index_pi.js"></script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 ﻿app_*.log
 app_*.txt
+__pycache__/
+.idea/
 app_fix_*.log
 stderr_*.log
 stdout_*.log
