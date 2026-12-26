@@ -20,10 +20,12 @@ from metrics import (
     start_metrics_server,
 )
 from fifine_controller import get_fifine_controller
+from ui.source_settings import load_source_config, save_source_config, SourceSettingsDialog
 from ui.v_mix_panel import (
     VMixMonitor,
     VMixButtons,
     VMixSourceGrid,
+    VMixSourceStrip,
     VMixToolbar,
     VMixStatusBar,
     VMixColors,
@@ -110,6 +112,12 @@ class NDIRemoteApp:
         
         # Загружаем конфигурацию Fifine D6
         self.d6_config = self._load_d6_config()
+        
+        # Конфигурация рядов источников (PGM/PVS) + флаг авто-назначения
+        self.source_config = load_source_config()
+        self._auto_assigned = bool(
+            self.source_config.get("pgm_row") or self.source_config.get("pvs_row")
+        )
         
         if mode == "LIVE":
             self.root.after(1000, self._start_real)
@@ -416,42 +424,115 @@ class NDIRemoteApp:
     def _setup_ui(self):
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
         
-        self.toolbar = VMixToolbar(self.root, mode=mode)
+        self.toolbar = VMixToolbar(self.root, mode=mode,
+                                   on_settings=self._open_source_settings)
         self.toolbar.pack(fill="x")
         
+        # --- ATEM-раскладка: два столбца (PGM | PVS) ---
         main = tk.Frame(self.root, bg=VMixColors.BG_PRIMARY)
         main.pack(fill="both", expand=True, padx=4, pady=4)
-        
-        # PROGRAM (в эфире) — явные размеры
+
+        left_col = tk.Frame(main, bg=VMixColors.BG_PRIMARY)
+        left_col.pack(side="left", fill="both", expand=True, padx=(0, 2))
+        right_col = tk.Frame(main, bg=VMixColors.BG_PRIMARY)
+        right_col.pack(side="right", fill="both", expand=True, padx=(2, 0))
+
+        # PROGRAM (в эфире) + полоса источников PGM под монитором
         self.program_monitor = VMixMonitor(
-            main, title="PROGRAM", mode="program", accelerator=ACCELERATOR
+            left_col, title="PROGRAM", mode="program", accelerator=ACCELERATOR
         )
-        self.program_monitor.pack(side="left", fill="both", expand=True, padx=(0, 2))
-        
-        # PREVIEW (готово к переключению) — явные размеры
+        self.program_monitor.pack(fill="both", expand=True)
+        self.pgm_strip = VMixSourceStrip(
+            left_col, on_select=self._on_pgm_selected,
+            title="PGM", accent=VMixColors.PROGRAM,
+        )
+        self.pgm_strip.pack(fill="x", pady=(4, 0))
+
+        # PREVIEW (готово к переключению) + полоса источников PVS под монитором
         self.preview_monitor = VMixMonitor(
-            main, title="PREVIEW", mode="preview", accelerator=ACCELERATOR
+            right_col, title="PREVIEW", mode="preview", accelerator=ACCELERATOR
         )
-        self.preview_monitor.pack(side="right", fill="both", expand=True, padx=(2, 0))
-        
+        self.preview_monitor.pack(fill="both", expand=True)
+        self.pvs_strip = VMixSourceStrip(
+            right_col, on_select=self._on_pvs_selected,
+            title="PVS", accent=VMixColors.PREVIEW,
+        )
+        self.pvs_strip.pack(fill="x", pady=(4, 0))
+
         # Показываем окно сразу для отладки
         self.root.deiconify()
         self.root.lift()
         self.root.attributes('-topmost', True)
         self.root.after(100, lambda: self.root.attributes('-topmost', False))
-        
+
+        # --- Переходы (CUT / FADE), по центру, как в ATEM ---
         self.buttons = VMixButtons(
             self.root,
             on_cut=self._on_cut,
             on_fade=self._on_fade,
         )
         self.buttons.pack(fill="x", padx=4, pady=4)
-        
-        self.source_grid = VMixSourceGrid(self.root, on_select=self._on_source_selected)
-        self.source_grid.pack(fill="x", padx=4, pady=(4, 0))
-        
+
+        # Прочие источники (не назначенные в ряды) — клик = в Preview
+        self.other_strip = VMixSourceStrip(
+            self.root, on_select=self._on_other_selected,
+            title="ДРУГИЕ", accent=VMixColors.TEXT_MUTED,
+            thumb_w=96, thumb_h=54,
+        )
+        self.other_strip.pack(fill="x", padx=4, pady=(0, 4))
+
         self.status_bar = VMixStatusBar(self.root)
         self.status_bar.pack(fill="x")
+
+    def _on_pgm_selected(self, name):
+        """Клик по источнику в полосе PGM (под PROGRAM) → сразу в эфир."""
+        self._on_source_selected(name, as_program=True)
+
+    def _on_pvs_selected(self, name):
+        """Клик по источнику в полосе PVS (под PREVIEW) → в предпросмотр."""
+        self._on_source_selected(name, as_preview=True)
+
+    def _on_other_selected(self, name):
+        """Клик по источнику из «других» → в предпросмотр."""
+        self._on_source_selected(name, as_preview=True)
+
+    def _open_source_settings(self):
+        """Открывает диалог настройки рядов источников (⚙ в тулбаре)."""
+        sources = self._source_names()
+        SourceSettingsDialog(
+            self.root, sources, self.source_config,
+            on_apply=self._apply_source_config,
+        )
+
+    def _apply_source_config(self, cfg):
+        """Применяет сохранённую конфигурацию рядов."""
+        self.source_config = cfg
+        self._auto_assigned = True
+        sources = self.manager.get_sources()
+        # Подписываемся на источники из рядов, чтобы превью сразу ожило
+        if isinstance(self.manager, RealNDIManager):
+            for s in list(cfg.get("pgm_row", [])) + list(cfg.get("pvs_row", [])):
+                if s and s not in self.manager.receivers:
+                    self.manager.subscribe(s)
+        self._refresh_source_grid(sources)
+        self.status_bar.set_status("Ряды источников обновлены")
+
+    def _refresh_source_grid(self, sources):
+        """Раскладывает источники по полосам PGM / PVS / другие (стиль ATEM)."""
+        if isinstance(sources, dict):
+            names = list(sources.keys())
+        else:
+            names = [s if isinstance(s, str) else getattr(s, "source_name", str(s))
+                     for s in (sources or [])]
+        pgm_cfg = self.source_config.get("pgm_row", [])
+        pvs_cfg = self.source_config.get("pvs_row", [])
+        pgm = [n for n in names if n in pgm_cfg]
+        pvs = [n for n in names if n in pvs_cfg and n not in pgm_cfg]
+        other = [n for n in names if n not in pgm_cfg and n not in pvs_cfg]
+
+        self.pgm_strip.update_sources(pgm, active=self.program_source)
+        self.pvs_strip.update_sources(pvs, active=self.preview_source)
+        self.other_strip.update_sources(other)
 
     def _on_source_selected(self, name, as_program=False, as_preview=False):
         """Выбор источника с указанием сцены."""
@@ -484,10 +565,11 @@ class NDIRemoteApp:
                 self.program_source = name
             self.status_bar.set_status(f"PVS → {name.split('.')[-1]} (нажмите CUT)")
 
-        # Приводим подписки в соответствие с текущим Program/Preview:
-        # отписываемся от источников, которых больше нет, и подписываемся
-        # на нужные (subscribe идемпотентен).
+        # Приводим подписки в соответствие с текущим Program/Preview
+        # и настроенными рядами (subscribe идемпотентен).
         needed = {s for s in (self.program_source, self.preview_source) if s}
+        needed |= {s for s in self.source_config.get("pgm_row", []) if s}
+        needed |= {s for s in self.source_config.get("pvs_row", []) if s}
         if isinstance(self.manager, RealNDIManager):
             if old_preview and old_preview not in needed:
                 self.manager.unsubscribe(old_preview)
@@ -504,7 +586,6 @@ class NDIRemoteApp:
             self.preview_monitor.status_indicator.configure(bg=VMixColors.PREVIEW)
             self._start_preview_loop(self.preview_source)
 
-        self.source_grid.set_program_highlight(self.program_source)
         sources = self.manager.get_sources()
         
         # Обновляем метрики
@@ -514,11 +595,7 @@ class NDIRemoteApp:
             preview_source=self.preview_source,
         )
         
-        self.source_grid.update_sources(
-            sources,
-            program_source=self.program_source,
-            preview_source=self.preview_source,
-        )
+        self._refresh_source_grid(sources)
 
     def _on_cut(self):
         """Мгновенное переключение Preview → Program."""
@@ -557,11 +634,7 @@ class NDIRemoteApp:
             self._start_preview_loop(old_program)
         
         sources = self.manager.get_sources()
-        self.source_grid.update_sources(
-            sources,
-            program_source=self.program_source,
-            preview_source=self.preview_source,
-        )
+        self._refresh_source_grid(sources)
         
         self.status_bar.set_status(
             f"CUT: {old_program.split('.')[-1] if old_program else 'null'} → {self.program_source.split('.')[-1]}"
@@ -725,29 +798,44 @@ class NDIRemoteApp:
             preview_source=self.preview_source,
         )
         
-        self.source_grid.update_sources(
-            sources,
-            program_source=self.program_source,
-            preview_source=self.preview_source,
-        )
+        # Авто-назначение рядов при первом появлении источников
+        # (первый → PGM, второй → PVS), если конфиг ещё пуст
+        if (not self._auto_assigned and sources
+                and not (self.source_config.get("pgm_row")
+                         or self.source_config.get("pvs_row"))):
+            names = list(sources.keys())
+            if len(names) >= 2:
+                self.source_config = {"pgm_row": [names[0]], "pvs_row": [names[1]]}
+                save_source_config(self.source_config)
+            elif names:
+                self.source_config = {"pgm_row": [names[0]], "pvs_row": []}
+                save_source_config(self.source_config)
+            self._auto_assigned = True
         
-        # Обновляем мини-превью для обоих активных источников
-        if self.program_source:
-            frame = self.manager.get_frame(self.program_source)
-            if frame:
-                self.source_grid.update_preview(self.program_source, frame)
+        # Подписываемся на источники из настроенных рядов —
+        # их кадры нужны для живых превью в сетке
+        if isinstance(self.manager, RealNDIManager):
+            row_sources = set(self.source_config.get("pgm_row", []))
+            row_sources |= set(self.source_config.get("pvs_row", []))
+            for s in row_sources:
+                if s and s in sources and s not in self.manager.receivers:
+                    self.manager.subscribe(s)
         
-        if self.preview_source and self.preview_source != self.program_source:
-            frame = self.manager.get_frame(self.preview_source)
-            if frame:
-                self.source_grid.update_preview(self.preview_source, frame)
+        self._refresh_source_grid(sources)
+        
+        # Живые мини-превью для плиток всех трёх полос (PGM / PVS / другие)
+        for strip in (self.pgm_strip, self.pvs_strip, self.other_strip):
+            for name in list(strip.tiles.keys()):
+                frame = self.manager.get_frame(name)
+                if frame:
+                    strip.update_preview(name, frame)
         
         count = len(sources)
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
         pgm = self.program_source.split(".")[-1] if self.program_source else "—"
         pvs = self.preview_source.split(".")[-1] if self.preview_source else "—"
         self.status_bar.set_status(f"{mode} | Sources: {count} | PGM: {pgm} | PVS: {pvs}")
-        self.root.after(1000, self._ui_update_loop)
+        self.root.after(330, self._ui_update_loop)
 
     def _on_close(self):
         self._stop_program_loop()

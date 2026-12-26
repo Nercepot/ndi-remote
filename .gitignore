@@ -19,3 +19,4 @@ analyze_shot.py
 shot_app_window.py
 verify_display.py
 plugins/com.ndi.remote.sdPlugin/NDIRemoteController.py
+config_sources.json

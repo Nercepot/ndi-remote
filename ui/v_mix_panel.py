@@ -209,8 +209,9 @@ class ModernMonitor(tk.Canvas):
 class ModernToolbar(tk.Frame):
     """Современная панель инструментов."""
     
-    def __init__(self, parent, mode="LIVE"):
+    def __init__(self, parent, mode="LIVE", on_settings=None):
         super().__init__(parent, bg=ModernColors.BG_PANEL)
+        self._on_settings = on_settings
         
         # Лого и название
         self.logo = tk.Label(self, text="NDI Remote", bg=ModernColors.BG_PANEL, 
@@ -229,7 +230,8 @@ class ModernToolbar(tk.Frame):
         # Кнопка настроек
         self.settings_btn = tk.Button(self, text="⚙", bg=ModernColors.BG_CARD, 
                                      fg=ModernColors.TEXT_WHITE, bd=0, 
-                                     font=("Segoe UI", 12))
+                                     font=("Segoe UI", 12),
+                                     command=on_settings if on_settings else None)
         self.settings_btn.pack(side="right", padx=20, pady=10)
 
 
@@ -257,64 +259,247 @@ class ModernButtons(tk.Frame):
 
 
 class ModernSourceGrid(tk.Frame):
-    """Современная сетка источников."""
-    
+    """Сетка источников: плитки с живым превью, ряды PGM / PVS / другие."""
+
+    ROW_PGM = "pgm"
+    ROW_PVS = "pvs"
+    ROW_OTHER = "other"
+
+    THUMB_W = 176
+    THUMB_H = 99
+
     def __init__(self, parent, on_select):
         super().__init__(parent, bg=ModernColors.BG_BG)
         self.on_select = on_select
         self.program_source = None
-        
-        # Контейнер для источников
+        self.preview_source = None
+        self.pgm_row = []
+        self.pvs_row = []
+        self.tiles = {}          # name -> {"frame", "canvas", "label", "photo", "last_frame"}
+        self._sig = None         # подпись последнего рисования (чтобы не пересоздавать)
+
+        # Контейнер для рядов
         self.container = tk.Frame(self, bg=ModernColors.BG_BG)
         self.container.pack(fill="x", padx=10, pady=5)
-        
-        # Создаём кнопки для источников
-        self.buttons = {}
-    
+
+    # --- конфигурация рядов -------------------------------------------------
+
+    def set_row_config(self, pgm_row, pvs_row):
+        """Задаёт, какие источники идут в ряд PGM (верхний) и PVS (второй)."""
+        self.pgm_row = list(pgm_row or [])
+        self.pvs_row = [n for n in (pvs_row or []) if n not in self.pgm_row]
+
+    def row_of(self, name):
+        """Ряд, в котором показывать источник."""
+        if name in self.pgm_row:
+            return self.ROW_PGM
+        if name in self.pvs_row:
+            return self.ROW_PVS
+        return self.ROW_OTHER
+
+    # --- построение ---------------------------------------------------------
+
     def update_sources(self, sources, program_source=None, preview_source=None):
-        """Обновляет список источников."""
-        # Очищаем старые кнопки
-        for btn in self.buttons.values():
-            btn.destroy()
-        self.buttons.clear()
-        
-        if not sources:
-            return
-        
-        # Создаём новые кнопки
-        for i, (name, info) in enumerate(sources.items()):
-            # Определяем цвет
-            bg = ModernColors.BG_CARD
-            fg = ModernColors.TEXT_WHITE
-            
-            if name == program_source:
-                bg = ModernColors.BG_PROGRAM
-                fg = ModernColors.TEXT_WHITE
-            elif name == preview_source:
-                bg = ModernColors.BG_PREVIEW
-                fg = ModernColors.BG_BG
-            
-            # Создаём кнопку
-            btn = tk.Button(self.container, text=name.split('.')[-1], 
-                          bg=bg, fg=fg, font=("Segoe UI", 10), bd=0,
-                          padx=15, pady=8, 
-                          command=lambda n=name: self.on_select(n))
-            btn.pack(side="left", padx=3)
-            self.buttons[name] = btn
-        
+        """Перерисовывает сетку, если список источников или ряды изменились."""
         self.program_source = program_source
-    
+        self.preview_source = preview_source
+
+        names = tuple(sources.keys()) if isinstance(sources, dict) else tuple(
+            s if isinstance(s, str) else getattr(s, "source_name", str(s)) for s in (sources or [])
+        )
+        sig = (names, tuple(self.pgm_row), tuple(self.pvs_row),
+               program_source, preview_source)
+        if self._sig == sig:
+            return
+        self._sig = sig
+
+        for child in self.container.winfo_children():
+            child.destroy()
+        self.tiles.clear()
+
+        if not names:
+            return
+
+        rows = (
+            (self.ROW_PGM, "PGM — верхний ряд", ModernColors.PROGRAM),
+            (self.ROW_PVS, "PVS — второй ряд", ModernColors.PREVIEW),
+            (self.ROW_OTHER, "ДРУГИЕ ИСТОЧНИКИ", ModernColors.TEXT_MUTED),
+        )
+        for key, title, color in rows:
+            row_names = [n for n in names if self.row_of(n) == key]
+            if not row_names:
+                continue
+            row = tk.Frame(self.container, bg=ModernColors.BG_BG)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=title, bg=ModernColors.BG_BG, fg=color,
+                     font=("Segoe UI", 9, "bold"), width=18, anchor="w").pack(
+                         side="left", padx=(0, 6))
+            strip = tk.Frame(row, bg=ModernColors.BG_BG)
+            strip.pack(side="left", fill="x", expand=True)
+            for n in row_names:
+                self._make_tile(strip, n)
+
+    def _make_tile(self, parent, name):
+        """Создаёт плитку источника: превью-канвас + подпись."""
+        highlight = ModernColors.BORDER
+        if name == self.program_source:
+            highlight = ModernColors.PROGRAM
+        elif name == self.preview_source:
+            highlight = ModernColors.PREVIEW
+
+        tile = tk.Frame(parent, bg=ModernColors.BG_CARD, bd=0,
+                        highlightthickness=2, highlightbackground=highlight)
+        tile.pack(side="left", padx=4, pady=2)
+
+        canvas = tk.Canvas(tile, width=self.THUMB_W, height=self.THUMB_H,
+                           bg="#000000", highlightthickness=0)
+        canvas.pack()
+        label = tk.Label(tile, text=name.split('.')[-1], bg=ModernColors.BG_CARD,
+                         fg=ModernColors.TEXT_WHITE, font=("Segoe UI", 9))
+        label.pack(fill="x", pady=(0, 2))
+
+        for w in (tile, canvas, label):
+            w.bind("<Button-1>", lambda e, n=name: self.on_select(n))
+
+        self.tiles[name] = {"frame": tile, "canvas": canvas, "label": label,
+                            "photo": None, "last_frame": None}
+
+    # --- живое превью --------------------------------------------------------
+
+    def update_preview(self, source_name, frame):
+        """Обновляет мини-превью плитки источника (кадрируется только при изменении)."""
+        tile = self.tiles.get(source_name)
+        if tile is None or frame is None:
+            return
+        try:
+            if tile["last_frame"] is frame:
+                return  # тот же кадр из кэша — перерисовывать нечего
+            tile["last_frame"] = frame
+
+            from PIL import Image
+            img = frame
+            if not isinstance(img, Image.Image):
+                if hasattr(img, "__array__"):
+                    import numpy as np
+                    if isinstance(img, np.ndarray):
+                        img = Image.fromarray(img)
+                    else:
+                        return
+                else:
+                    return
+
+            thumb = img.copy()
+            thumb.thumbnail((self.THUMB_W, self.THUMB_H), Image.LANCZOS)
+            tile["photo"] = ImageTk.PhotoImage(thumb)
+
+            c = tile["canvas"]
+            c.delete("all")
+            c.create_image(self.THUMB_W // 2, self.THUMB_H // 2,
+                           image=tile["photo"], anchor="center")
+        except Exception as e:
+            print(f"Source tile preview error: {e}", file=sys.stderr, flush=True)
+
+    # --- совместимость --------------------------------------------------------
+
     def set_program_highlight(self, source_name):
         """Подсвечивает активный источник в Program."""
-        if source_name and source_name in self.buttons:
-            btn = self.buttons[source_name]
-            btn.configure(bg=ModernColors.BG_PROGRAM, fg=ModernColors.TEXT_WHITE)
-    
+        tile = self.tiles.get(source_name)
+        if tile:
+            tile["frame"].configure(highlightbackground=ModernColors.PROGRAM)
+
+
+class ModernSourceStrip(tk.Frame):
+    """
+    Горизонтальная полоса плиток источников (стиль ATEM):
+    под монитором — ряд кнопок-источников с живым превью.
+    """
+
+    THUMB_W = 128
+    THUMB_H = 72
+
+    def __init__(self, parent, on_select, title="", accent=ModernColors.BORDER,
+                 thumb_w=None, thumb_h=None):
+        super().__init__(parent, bg=ModernColors.BG_BG)
+        self.on_select = on_select
+        self.accent = accent
+        self.thumb_w = thumb_w or self.THUMB_W
+        self.thumb_h = thumb_h or self.THUMB_H
+        self.tiles = {}
+        self._sig = None
+
+        if title:
+            self.title_lbl = tk.Label(self, text=title, bg=ModernColors.BG_BG,
+                                      fg=accent, font=("Segoe UI", 9, "bold"))
+            self.title_lbl.pack(side="left", padx=(4, 6))
+        self.container = tk.Frame(self, bg=ModernColors.BG_BG)
+        self.container.pack(side="left", fill="x", expand=True)
+
+    def update_sources(self, names, active=None):
+        """Перерисовывает полосу, если список источников или активный изменились."""
+        names = tuple(names)
+        sig = (names, active, self.accent)
+        if self._sig == sig:
+            return
+        self._sig = sig
+
+        for child in self.container.winfo_children():
+            child.destroy()
+        self.tiles.clear()
+
+        for n in names:
+            highlight = self.accent if n == active else ModernColors.BORDER
+            tile = tk.Frame(self.container, bg=ModernColors.BG_CARD, bd=0,
+                            highlightthickness=2, highlightbackground=highlight)
+            tile.pack(side="left", padx=4, pady=3)
+
+            canvas = tk.Canvas(tile, width=self.thumb_w, height=self.thumb_h,
+                               bg="#000000", highlightthickness=0)
+            canvas.pack()
+            short = n.split('.')[-1]
+            if len(short) > 26:
+                short = short[:25] + "…"
+            label = tk.Label(tile, text=short, bg=ModernColors.BG_CARD,
+                             fg=ModernColors.TEXT_WHITE, font=("Segoe UI", 9))
+            label.pack(fill="x", pady=(0, 2))
+
+            for w in (tile, canvas, label):
+                w.bind("<Button-1>", lambda e, nn=n: self.on_select(nn))
+
+            self.tiles[n] = {"frame": tile, "canvas": canvas, "label": label,
+                             "photo": None, "last_frame": None}
+
     def update_preview(self, source_name, frame):
-        """Обновляет мини-превью для источника."""
-        # Для простоты — просто обновляем кнопку
-        if source_name and source_name in self.buttons:
-            pass  # Мини-превью можно добавить позже
+        """Обновляет мини-превью плитки (пропускает unchanged кадры)."""
+        tile = self.tiles.get(source_name)
+        if tile is None or frame is None:
+            return
+        try:
+            if tile["last_frame"] is frame:
+                return
+            tile["last_frame"] = frame
+
+            from PIL import Image
+            img = frame
+            if not isinstance(img, Image.Image):
+                if hasattr(img, "__array__"):
+                    import numpy as np
+                    if isinstance(img, np.ndarray):
+                        img = Image.fromarray(img)
+                    else:
+                        return
+                else:
+                    return
+
+            thumb = img.copy()
+            thumb.thumbnail((self.thumb_w, self.thumb_h), Image.LANCZOS)
+            tile["photo"] = ImageTk.PhotoImage(thumb)
+
+            c = tile["canvas"]
+            c.delete("all")
+            c.create_image(self.thumb_w // 2, self.thumb_h // 2,
+                           image=tile["photo"], anchor="center")
+        except Exception as e:
+            print(f"Source strip preview error: {e}", file=sys.stderr, flush=True)
 
 
 class ModernStatusBar(tk.Frame):
@@ -352,6 +537,11 @@ class VMixButtons(ModernButtons):
 
 
 class VMixSourceGrid(ModernSourceGrid):
+    """Бэндфорд для совместимости."""
+    pass
+
+
+class VMixSourceStrip(ModernSourceStrip):
     """Бэндфорд для совместимости."""
     pass
 
