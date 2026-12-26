@@ -298,8 +298,21 @@ def start_metrics_server(port=18680):
 # API функции для вызова из приложения
 def update_metrics(ndi_sources=None, program_source=None, preview_source=None):
     """Обновляет метрики из приложения."""
-    if ndi_sources:
-        _metrics.ndi_sources = [s.source_name for s in ndi_sources]
+    if ndi_sources is not None:
+        # Поддержка разных форматов: dict, list of dicts, list of objects, list of strings
+        if isinstance(ndi_sources, dict):
+            # DemoNDIManager.get_sources() возвращает dict
+            _metrics.ndi_sources = list(ndi_sources.keys())
+        elif isinstance(ndi_sources, list) and len(ndi_sources) > 0:
+            first = ndi_sources[0]
+            if isinstance(first, dict):
+                _metrics.ndi_sources = [s.get("source_name", s.get("name", "")) for s in ndi_sources]
+            elif hasattr(first, 'source_name'):
+                _metrics.ndi_sources = [s.source_name for s in ndi_sources]
+            else:
+                _metrics.ndi_sources = [str(s) for s in ndi_sources]
+        elif isinstance(ndi_sources, list):
+            _metrics.ndi_sources = []
     if program_source:
         _metrics.program_source = program_source
     if preview_source:
