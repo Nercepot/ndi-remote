@@ -4,8 +4,11 @@
 """
 
 import tkinter as tk
+import socket
+import threading
 from config import Theme, get_mode, check_dependencies
 from ndi_manager import DemoNDIManager, RealNDIManager, ACCELERATOR
+from fifine_controller import get_fifine_controller
 from ui.v_mix_panel import (
     VMixMonitor,
     VMixButtons,
@@ -40,6 +43,14 @@ class NDIRemoteApp:
 
         self._setup_ui()
         
+        # FIFINE D6 контроллер
+        self.fifine = get_fifine_controller()
+        if self.fifine:
+            self._register_fifine_callbacks()
+        
+        # TCP server для Stream Deck плагина
+        self._start_tcp_server()
+        
         if mode == "LIVE":
             self.root.after(1000, self._start_real)
         else:
@@ -52,6 +63,154 @@ class NDIRemoteApp:
         self.preview_source = None
         self._program_frame_id = None
         self._preview_frame_id = None
+
+    def _register_fifine_callbacks(self):
+        """Регистрирует callback'и для кнопок FIFINE D6."""
+        # BTN1 (note 60) → CUT
+        self.fifine.register_callback(60, self._on_cut)
+        
+        # BTN2 (note 61) → FADE
+        self.fifine.register_callback(61, self._on_fade)
+        
+        # BTN3 (note 62) → PGM (добавить первый источник в Program)
+        def on_fifine_pgm():
+            sources = self.manager.get_sources()
+            if sources:
+                first = sources[0].source_name
+                self._on_source_selected(first, as_program=True)
+                self.status_bar.set_status(f"FIFINE PGM: {first.split('.')[-1]}")
+        self.fifine.register_callback(62, on_fifine_pgm)
+        
+        # BTN4 (note 63) → PVS (добавить источник в Preview)
+        def on_fifine_pvs():
+            sources = self.manager.get_sources()
+            if sources:
+                # Находим неактивный источник
+                for src in sources:
+                    if src.source_name != self.program_source:
+                        self._on_source_selected(src.source_name, as_preview=True)
+                        self.status_bar.set_status(f"FIFINE PVS: {src.source_name.split('.')[-1]}")
+                        return
+        self.fifine.register_callback(63, on_fifine_pvs)
+        
+        # ENC_LEFT (note 64) → Пред. источник
+        def on_fifine_prev():
+            self._cycle_source(-1)
+        self.fifine.register_callback(64, on_fifine_prev)
+        
+        # ENC_RIGHT (note 65) → След. источник
+        def on_fifine_next():
+            self._cycle_source(1)
+        self.fifine.register_callback(65, on_fifine_next)
+        
+        # POT1 (CC 1) → Volume (пока заглушка)
+        def on_fifine_volume(value):
+            self.status_bar.set_status(f"FIFINE Volume: {value}")
+        self.fifine.register_callback(1, on_fifine_volume)
+        
+        # Обновляем статус FIFINE
+        info = self.fifine.get_device_info()
+        self.status_bar.set_fifine_status(info)
+        
+        print(f"FIFINE D6: Registered {len(self.fifine.button_map)} button(s)")
+
+    def _start_tcp_server(self):
+        """Запускает TCP сервер для Stream Deck плагина."""
+        self._tcp_server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._tcp_server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        
+        try:
+            self._tcp_server_socket.bind(('127.0.0.1', 18672))
+            self._tcp_server_socket.listen(5)
+            print("NDI Remote: TCP server started on port 18672")
+            
+            self._tcp_thread = threading.Thread(
+                target=self._tcp_listen_loop,
+                daemon=True
+            )
+            self._tcp_thread.start()
+        except Exception as e:
+            print(f"NDI Remote: TCP server start error ({e})")
+
+    def _tcp_listen_loop(self):
+        """Фоновый цикл прослушивания TCP соединений."""
+        try:
+            while True:
+                try:
+                    client_socket, addr = self._tcp_server_socket.accept()
+                    print(f"NDI Remote: Connection from {addr}")
+                    
+                    # Обрабатываем в отдельном потоке
+                    thread = threading.Thread(
+                        target=self._handle_client,
+                        args=(client_socket, addr),
+                        daemon=True
+                    )
+                    thread.start()
+                except Exception as e:
+                    print(f"NDI Remote: TCP accept error ({e})")
+        except Exception as e:
+            print(f"NDI Remote: TCP listen error ({e})")
+
+    def _handle_client(self, client_socket, addr):
+        """Обрабатывает подключение клиента (Stream Deck plugin)."""
+        try:
+            while True:
+                data = client_socket.recv(4096)
+                if not data:
+                    break
+                
+                message = data.decode('utf-8')
+                print(f"NDI Remote: Received from {addr}: {message}")
+                
+                try:
+                    import json
+                    msg = json.loads(message)
+                    
+                    if msg.get("type") == "streamdeck_event":
+                        action = msg.get("action", "")
+                        self._process_streamdeck_action(action, msg.get("data", {}))
+                        
+                        # Отвечаем OK
+                        client_socket.sendall(b"OK\n")
+                except json.JSONDecodeError:
+                    print(f"NDI Remote: Invalid JSON from {addr}")
+                except Exception as e:
+                    print(f"NDI Remote: Client handle error ({e})")
+        except Exception as e:
+            print(f"NDI Remote: Client error ({e})")
+        finally:
+            client_socket.close()
+
+    def _process_streamdeck_action(self, action: str, data: dict):
+        """Обрабатывает действие от Stream Deck."""
+        if action == "cut":
+            self.root.after(0, self._on_cut)
+            self.status_bar.set_status(f"StreamDeck: CUT")
+        elif action == "fade":
+            self.root.after(0, self._on_fade)
+            self.status_bar.set_status(f"StreamDeck: FADE")
+        elif action == "pgm":
+            sources = self.manager.get_sources()
+            if sources:
+                first = sources[0].source_name
+                self.root.after(0, lambda: self._on_source_selected(first, as_program=True))
+                self.status_bar.set_status(f"StreamDeck: PGM → {first.split('.')[-1]}")
+        elif action == "pvs":
+            sources = self.manager.get_sources()
+            if sources:
+                for src in sources:
+                    if src.source_name != self.program_source:
+                        self.root.after(0, lambda s=src.source_name: self._on_source_selected(s, as_preview=True))
+                        self.status_bar.set_status(f"StreamDeck: PVS → {src.source_name.split('.')[-1]}")
+                        break
+        elif action == "source_prev":
+            self.root.after(0, lambda: self._cycle_source(-1))
+        elif action == "source_next":
+            self.root.after(0, lambda: self._cycle_source(1))
+        elif action.startswith("knob_"):
+            value = data.get("value", 0)
+            self.status_bar.set_status(f"StreamDeck: Knob {action} = {value}")
 
     def _setup_ui(self):
         mode = "LIVE" if isinstance(self.manager, RealNDIManager) else "DEMO"
@@ -213,6 +372,38 @@ class NDIRemoteApp:
 
     def _on_fade(self):
         self._on_cut()
+
+    def _cycle_source(self, direction: int = 1):
+        """
+        Переключает источник в Preview.
+        
+        Args:
+            direction: -1 (назад) или 1 (вперёд)
+        """
+        sources = self.manager.get_sources()
+        if not sources or len(sources) < 2:
+            return
+        
+        # Находим текущий источник в списке
+        current_index = -1
+        for i, src in enumerate(sources):
+            if src.source_name == self.preview_source:
+                current_index = i
+                break
+        
+        # Вычисляем новый индекс
+        new_index = current_index + direction
+        if new_index < 0:
+            new_index = len(sources) - 1
+        elif new_index >= len(sources):
+            new_index = 0
+        
+        # Переключаем на новый источник
+        new_source = sources[new_index]
+        self._on_source_selected(new_source.source_name, as_preview=True)
+        self.status_bar.set_status(
+            f"FIFINE: {new_source.source_name.split('.')[-1]} (PVS)"
+        )
 
     def _stop_program_loop(self):
         if self._program_frame_id:

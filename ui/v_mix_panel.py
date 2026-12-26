@@ -446,3 +446,16 @@ class VMixStatusBar(tk.Frame):
     
     def set_status(self, text):
         self.status_label.configure(text=text)
+    
+    def set_fifine_status(self, info: dict):
+        """Обновляет статус FIFINE D6 контроллера."""
+        if not info or not info.get("available"):
+            fifine_text = "🎛️ FIFINE: Не подключён"
+            self.configure(bg=VMixColors.BG_DARK)
+        else:
+            port = info.get("port", "unknown")
+            fifine_text = f"🎛️ FIFINE D6: {port}"
+            self.configure(bg=VMixColors.PREVIEW)
+        
+        full_text = f"{fifine_text} | {self.status_label.cget('text')}"
+        self.status_label.configure(text=full_text)
