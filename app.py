@@ -8,6 +8,7 @@ import socket
 import threading
 import json
 import os
+import sys
 from config import Theme, get_mode, check_dependencies
 from ndi_manager import DemoNDIManager, RealNDIManager, ACCELERATOR
 from metrics import (
@@ -28,6 +29,11 @@ from ui.v_mix_panel import (
     VMixColors,
 )
 
+# UTF-8 вывод
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 
 class NDIRemoteApp:
     """vMix Panel — Program + Preview с выбором сцены."""
@@ -45,11 +51,41 @@ class NDIRemoteApp:
         
         mode = get_mode(deps)
         self.status = mode
+        sys.stderr.write(f"APP [__init__]: mode={mode}, deps={deps}\n")
+        sys.stderr.flush()
         
         if mode == "LIVE":
             self.manager = RealNDIManager()
+            sys.stderr.write(f"APP: RealNDIManager created\n")
+            sys.stderr.flush()
+            # Сразу запускаем инициализацию, не ждём root.after
+            sys.stderr.write("APP: Calling manager.initialize() immediately...\n")
+            sys.stderr.flush()
+            try:
+                self.manager.initialize()
+                sys.stderr.write(f"APP: NDI initialized OK\n")
+                sys.stderr.flush()
+                # Сразу пробуем найти источники
+                import time
+                for i in range(20):
+                    sources = self.manager.get_sources()
+                    if sources:
+                        sys.stderr.write(f"APP: Found {len(sources)} sources after {i*0.5}s\n")
+                        sys.stderr.flush()
+                        break
+                    if i % 8 == 0:
+                        sys.stderr.write(f"APP: Searching... ({i*0.5}s)\n")
+                        sys.stderr.flush()
+                    time.sleep(0.5)
+            except Exception as e:
+                sys.stderr.write(f"APP: NDI initialize FAILED: {e}\n")
+                sys.stderr.flush()
+                import traceback
+                traceback.print_exc()
         else:
             self.manager = DemoNDIManager()
+            sys.stderr.write(f"APP: DemoNDIManager (mode={mode})\n")
+            sys.stderr.flush()
 
         self._setup_ui()
         
@@ -539,6 +575,7 @@ class NDIRemoteApp:
     def _start_real(self):
         try:
             self.manager.initialize()
+            import time
             
             # Ждём 15 секунд для поиска источников (было 5)
             print("LIVE: Ожидание NDI источников...")
@@ -588,6 +625,14 @@ class NDIRemoteApp:
 
     def _ui_update_loop(self):
         sources = self.manager.get_sources()
+        
+        # Обновляем метрики при каждом цикле
+        update_metrics(
+            ndi_sources=sources,
+            program_source=self.program_source,
+            preview_source=self.preview_source,
+        )
+        
         self.source_grid.update_sources(
             sources,
             program_source=self.program_source,

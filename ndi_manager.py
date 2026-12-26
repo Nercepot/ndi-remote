@@ -74,6 +74,9 @@ class DemoNDIManager:
 
     def get_sources(self):
         """Возвращает словарь источников."""
+        # Отладка: печатаем количество источников
+        if not self.sources and self.running:
+            print(f"RealNDIManager.get_sources() called, sources={len(self.sources)}, running={self.running}")
         return dict(self.sources)
 
     def subscribe(self, source_name):
@@ -325,16 +328,23 @@ class NDIFinderThread(threading.Thread):
             try:
                 import NDIlib as ndi
                 result = ndi.find_wait_for_sources(self.find_instance, 250)
+                
+                # Отладка: печатаем результат
+                if not self.running:
+                    break
                 if result:
                     sources = ndi.find_get_current_sources(self.find_instance)
                     if sources and len(sources) > 0:
                         for src in sources:
                             name = src.ndi_name
                             if self.sources.get(name) is not src:
+                                print(f"NDIFinder: Found source: {name}")
                                 self.sources[name] = src
                                 self.manager.update_source_info(src)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"NDIFinder ERROR: {e}")
+                import traceback
+                traceback.print_exc()
             if not self.running:
                 break
             time.sleep(0.5)
