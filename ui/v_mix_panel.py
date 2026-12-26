@@ -5,6 +5,7 @@ NDI Remote Panel — Современный минималистичный ди�
 import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
+import sys
 
 
 class ModernColors:
