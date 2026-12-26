@@ -1,6 +1,7 @@
 """
 NDI Менеджер — работа с источниками NDI.
 Поддерживает LIVE (ndi-python) и DEMO режимы.
+Использует видеоускоритель для конвертации YUV→RGB.
 """
 
 import threading
@@ -8,6 +9,14 @@ import time
 import queue
 
 from color_utils import uyvy_to_rgb, uyvy_to_rgb_fast
+
+# Видеоускоритель
+try:
+    from video_accelerator import get_accelerator
+    ACCELERATOR = get_accelerator()
+except Exception as e:
+    print(f"NDI Manager: Video accelerator init error ({e})")
+    ACCELERATOR = None
 
 
 # ============================================================
@@ -388,9 +397,14 @@ class NDIRecvThread(threading.Thread):
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBA:
                             img = Image.fromarray(np.asarray(data), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_UYVY:
-                            # Оптимизированная UYVY to RGB конвертация
-                            rgb = uyvy_to_rgb(data, width, height)
-                            img = Image.fromarray(rgb, "RGB")
+                            # Конвертация через видеоускоритель
+                            if ACCELERATOR:
+                                rgb = ACCELERATOR.convert_yuv_to_rgb(data, width, height)
+                            else:
+                                rgb = uyvy_to_rgb(data, width, height)
+                            
+                            if rgb is not None:
+                                img = Image.fromarray(rgb, "RGB")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_RGBX:
                             img = Image.fromarray(np.asarray(data), "RGBA")
                         elif fourcc == ndi.FOURCC_VIDEO_TYPE_BGRX:

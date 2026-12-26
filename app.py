@@ -5,7 +5,7 @@
 
 import tkinter as tk
 from config import Theme, get_mode, check_dependencies
-from ndi_manager import DemoNDIManager, RealNDIManager
+from ndi_manager import DemoNDIManager, RealNDIManager, ACCELERATOR
 from ui.v_mix_panel import (
     VMixMonitor,
     VMixButtons,
@@ -63,11 +63,15 @@ class NDIRemoteApp:
         main.pack(fill="both", expand=True, padx=4, pady=4)
         
         # PROGRAM (в эфире)
-        self.program_monitor = VMixMonitor(main, title="PROGRAM", mode="program")
+        self.program_monitor = VMixMonitor(
+            main, title="PROGRAM", mode="program", accelerator=ACCELERATOR
+        )
         self.program_monitor.pack(side="left", fill="both", expand=True, padx=(0, 2))
         
         # PREVIEW (готово к переключению)
-        self.preview_monitor = VMixMonitor(main, title="PREVIEW", mode="preview")
+        self.preview_monitor = VMixMonitor(
+            main, title="PREVIEW", mode="preview", accelerator=ACCELERATOR
+        )
         self.preview_monitor.pack(side="right", fill="both", expand=True, padx=(2, 0))
         
         self.buttons = VMixButtons(

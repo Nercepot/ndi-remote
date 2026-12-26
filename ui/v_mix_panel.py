@@ -5,6 +5,7 @@ vMix стиль — профессиональный видеосвитчер.
 
 import tkinter as tk
 from tkinter import ttk
+import numpy as np
 
 
 # ============================================================
@@ -48,10 +49,11 @@ class VMixColors:
 class VMixMonitor(tk.Frame):
     """Монитор сцены в стиле vMix."""
     
-    def __init__(self, parent, title="PROGRAM", mode="program", **kwargs):
+    def __init__(self, parent, title="PROGRAM", mode="program", accelerator=None, **kwargs):
         super().__init__(parent, **kwargs)
         self.title = title
         self.mode = mode
+        self.accordion = accelerator  # Видеоускоритель для ресайза
         self.photo = None
         
         # Заголовок с индикатором
@@ -89,11 +91,22 @@ class VMixMonitor(tk.Frame):
         self.set_placeholder()
     
     def set_frame(self, img):
-        """Устанавливает кадр в монитор."""
+        """Устанавливает кадр в монитор с видеоускорителем."""
         if img is None:
             return
         
         try:
+            # Используем ускоритель если доступен
+            if self.accordion:
+                try:
+                    from PIL import Image
+                    if isinstance(img, np.ndarray):
+                        img = Image.fromarray(img)
+                    img = self.accordion.resize(img, self.video_canvas.winfo_width(), self.video_canvas.winfo_height())
+                except Exception:
+                    pass  # Fallback на PIL если ускоритель не сработал
+            
+            # Стандартный ресайз
             from PIL import Image
             max_w = self.video_canvas.winfo_width()
             max_h = self.video_canvas.winfo_height()
